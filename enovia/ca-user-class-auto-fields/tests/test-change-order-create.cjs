@@ -46,8 +46,11 @@ if(process.argv[2]) {
  const id='DS/ENOChgGovernanceUX/scripts/view/ChgCreateChangeOrder',nativeDefs=new Map();
  vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{define(name,deps,factory){nativeDefs.set(name,{deps:Array.from(deps),factory});}});
  const original=nativeDefs.get(id),spec=require('./runtime-hooks.json')[id];assert(original);
- let changed=original.factory.toString();for(const edit of spec.changes){assert.equal(changed.split(edit.from).length,2);changed=changed.replace(edit.from,()=>edit.to);}
- const start=changed.indexOf('{')+1;changed=changed.slice(0,start)+spec.setup+changed.slice(start);
+ let changed=original.factory.toString();
+ if(!changed.includes('function sdxECCACOLaunch(')) {
+  for(const edit of spec.changes){assert.equal(changed.split(edit.from).length,2);changed=changed.replace(edit.from,()=>edit.to);}
+  const start=changed.indexOf('{')+1;changed=changed.slice(0,start)+spec.setup+changed.slice(start);
+ } else for(const edit of spec.changes)assert(changed.includes(edit.to),'deployed CO entry: '+edit.to);
  function run(enabled,mode='ok') {
   values.sdxECCAEnableAutoClassByOrganization=enabled;const calls=[],preferences=[];let captured,policy;
   const command={isClickProcessing:true};

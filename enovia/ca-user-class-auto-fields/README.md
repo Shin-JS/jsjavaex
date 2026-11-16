@@ -22,6 +22,7 @@ R2026x 소스를 우선 기준으로 합니다. 설치본의 릴리스·핫픽�
 기본 타입 조회/생성 서비스의 `typeName`은 기존 성공 경로인 `Change Action`을 유지합니다.
 
 - `ENOChgGovernanceUX.js` 메모의 CO0/CO1/CO2를 R2026x `DS/ENOChgGovernanceUX/scripts/view/ChgCreateChangeOrder` factory에 적용합니다.
+- 수작업 누락을 피하려면 실제 설치본 번들에 `node tools/apply-co-entry.cjs <입력 ENOChgGovernanceUX.js 경로> <새 출력 경로>`를 실행하고 생성된 파일을 배포합니다. CO0 함수 삽입, CO1 커스텀 서비스 호출, CO2 기본 타입 저장 조건을 함께 적용합니다. 기존 CA 연결과 다른 모듈은 보존하며 입력 파일과 기존 출력 파일은 덮어쓰지 않습니다. 저장소의 동명 적용 메모를 입력으로 사용하면 오류로 중단합니다.
 - `sdxECCACreateService.js`, `sdxECCAAutoClassService.js`를 전체 갱신합니다. DataService와 Java 서비스는 기존 policy 조건 지원본을 사용합니다.
 - 위젯의 기존 CA policy 설정 `sdxECCACreatePolicy=sdxECR`은 유지합니다. CO 진입은 창별 설정으로 `sdxECO`를 전달하고 위젯 값을 덮어쓰지 않습니다.
 - CO 제어 조회 상태는 `sdxECCACOAttributeControlState`로 지정하며 미설정 시 `CREATE`입니다. 실제 CO 제어 객체에 `ECO_CREATE` 등 다른 값을 사용한다면 그 값으로 지정합니다. policy 초기 상태를 DB에서 자동 조회하는 기능은 추가하지 않았습니다.
@@ -70,7 +71,7 @@ C6/C7의 표시·편집·순서·필수 제어, 모델 검색, Text 복사, poli
 각각 `sdxECPlanText`/`sdxECConditionText`/`sdxECReasonText`에 저장합니다.
 원본 HTML은 유지하며 문단·줄바꿈·HTML 엔티티를 처리합니다. 빈 값은 빈 문자열로 저장하고,
 그 외 `Text` 접미사 속성은 기존 값 복사 규칙을 유지합니다.
-`sdxECOrganization` 값 출처는 미정이며 세션의 organizationValue가 있으면 publicAttributes 숨긴 필드에 반영합니다.
+`sdxECOrganization`은 현재 CA·CO 공통 기본값 `MX`를 publicAttributes 숨긴 필드에 반영합니다. 향후 사용자 부서 조회값은 세션의 organizationValue에 연결합니다.
 
 2026 생성 모델의 getSecurityContext를 기준으로 문맥 변경 시 분류 세션을 재생성하고 이전 응답을 차단합니다.
 F의 저장 문맥 함수는 대상 생성창 인스턴스에 묶어 원본 postCreation이 함수만 전달해도 같은 문맥을 사용합니다.
