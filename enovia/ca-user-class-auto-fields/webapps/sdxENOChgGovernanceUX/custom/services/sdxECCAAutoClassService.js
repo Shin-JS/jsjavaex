@@ -83,6 +83,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
     function sdxECCACreateAutoSession(context, type, rule) {
         var session = {
             context: context, currentContext: context, type: type, rule: rule, controller: null,
+            // 사용자 부서 조회 연결 전에는 CA·CO 공통으로 MX를 사용합니다.
+            organizationValue: "MX",
             status: "loading", error: null, disposed: false, started: false, transitioning: false, contextChangeTimer: null,
             mandatory: null, mandatoryPrepared: false, mandatoryNames: [], attributesLoaded: false, fieldsMounted: false, validateFields: null,
             classId: null, classTitle: null, typeDisplay: "hidden", readCurrentType: null, listeners: new Set(), timer: null,
@@ -271,7 +273,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         var dialog = previous.dialog || previous.bindingDialog;
         var entries = previous.facetEntries || [];
         var next = sdxECCACreateAutoSession(context, previous.type, previous.ruleMode === "fixed" ? previous.rule : null);
-        ["createPolicy", "typeDisplay", "ruleMode", "classCode", "libraryTitle", "tenant", "textAttributePairs", "attributeControlState"].forEach(function (key) {
+        ["createPolicy", "typeDisplay", "ruleMode", "classCode", "libraryTitle", "tenant", "textAttributePairs", "attributeControlState", "organizationValue"].forEach(function (key) {
             next[key] = previous[key];
         });
         next.facetEntries = entries;
@@ -503,7 +505,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         });
     }
 
-    /** 조직값 출처 확정 후 session.organizationValue에 넣습니다. 미지정이면 기존 값을 유지합니다. */
+    /** 기본 MX 또는 사용자 부서 조회값을 숨김 publicAttributes에도 저장합니다. */
     function sdxECCAPrepareOrganization(result, session, view) {
         var value = session.organizationValue;
         if (typeof value !== "string" || !value.trim()) return;

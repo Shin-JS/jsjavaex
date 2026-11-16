@@ -47,7 +47,7 @@ assert.ok(api);assert.equal(timers.size,0); // AMD를 로드하는 것만으로 
 assert.equal(context.sdxECCAAttachAutoBridge,undefined); // 전역 함수로 노출되지 않음
 
 function metadata(){return [{facet:{name:'ENOCreate'},options:{}},{facet:{name:'classificationFacet'},options:{}}];}
-function data(org='Engineering'){return {defaultAttributes:{Type:{value:'Change Action',range:['Change Action','Other'],rangeNLS:['설계변경','다른 유형'],persistData:[{name:'Change Action',schema:'real'},{name:'Other'}]},SecurityContext:{value:`ctx::Leader.${org}.Space`}}};}
+function data(org='Engineering'){return {attributes:{publicAttributes:[{name:'sdxECOrganization',visible:false}]},defaultAttributes:{Type:{value:'Change Action',range:['Change Action','Other'],rangeNLS:['설계변경','다른 유형'],persistData:[{name:'Change Action',schema:'real'},{name:'Other'}]},SecurityContext:{value:`ctx::Leader.${org}.Space`}}};}
 function makeSession(classId='C1',mode='hidden'){
  config={sdxECCAEnableAutoClassByOrganization:true,sdxECCAClassRuleMode:'fixed',sdxECCAFixedClassId:classId,sdxECCAFixedLibraryId:'L1',sdxECCATypeDisplay:mode};
  const facets=metadata();api.attachBridge(data(),facets,{});return {session:facets[0].options.sdxECCAAutoSession,facets};
@@ -91,7 +91,7 @@ function makeController(session){
  const createModel={getSecurityContext:()=>current,
   addEvent(name,fn){assert.equal(name,'onChange:securityContext');listener=fn;},
   removeEvent(name,fn){assert.equal(name,'onChange:securityContext');assert.equal(fn,listener);removed++;}};
- const typed={model:createModel,defaultAttributes:{Type:{value:'sdxECChangeAction'},SecurityContext:{value:'LEGACY-OTHER'}}};
+ const typed={attributes:{publicAttributes:[{name:'sdxECOrganization',visible:false}]},model:createModel,defaultAttributes:{Type:{value:'sdxECChangeAction'},SecurityContext:{value:'LEGACY-OTHER'}}};
  const entries=metadata();api.attachBridge(typed,entries,{});const state=entries[0].options.sdxECCAAutoSession;
  assert.equal(state.context,'MODEL-A');
  const props={skeleton:new Element(),listview:{data:typed,onSubmit(callback){finish=callback;}}};
@@ -239,6 +239,7 @@ for (const typeName of ['sdxECChangeAction', 'Change Action', 'Change Order', 'C
  const typed=data();const field={name:'sdxECType',type:'string',value:'ECN',visible:true,storeLocalPreference:true,visibility:{Other:['Y']}};
  typed.defaultAttributes.Type={value:typeName,range:[typeName],persistData:[{name:typeName}]};
  typed.attributes={publicAttributes:[field]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
  const state={type:typeName,createPolicy:'sdxECR',typeDisplay:'hidden',fail(error){this.error=error;}};
  api.prepareFixedType(typed,state);assert.equal(state.error,undefined);
  if(typeName==='sdxECChangeAction') {
@@ -259,6 +260,7 @@ for (const typeName of ['sdxECChangeAction', 'Change Action', 'Change Order', 'C
  typed.attributes={publicAttributes:[{name:'sdxECType'},{name:'ECPlan',value:'initial'},shared,
   {name:'OrphanText',value:'keep'},{name:'ECPlanTextExtra',visible:true}],
   extensionAttributes:[{name:'ECList',value:[]},{name:'ECListText',value:['old']}]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
  const facets=metadata();api.attachBridge(typed,facets,{},'sdxECR');
  const state=facets[0].options.sdxECCAAutoSession;
  api.prepareFixedType(typed,state);api.prepareFixedType(typed,state);
@@ -294,6 +296,7 @@ for (const typeName of ['sdxECChangeAction', 'Change Action', 'Change Order', 'C
  const names=['sdxECPlan','sdxECCondition','sdxECReason'];
  const typed=data();typed.defaultAttributes.Type={value:'sdxECChangeAction',range:['sdxECChangeAction'],persistData:[{name:'sdxECChangeAction'}]};
  typed.attributes={publicAttributes:[{name:'sdxECType'}],extensionAttributes:[]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
  names.forEach((name,i)=>typed.attributes[i===0?'publicAttributes':'extensionAttributes'].push(
   {name,value:'initial'},{name:name+'Text',value:'stale'}));
  const facets=metadata();api.attachBridge(typed,facets,{},'sdxECR');
@@ -326,6 +329,7 @@ for (const typeName of ['sdxECChangeAction', 'Change Action', 'Change Order', 'C
 for(const typeName of ['Change Action','Change Order','Change Request']) {
  const typed=data();typed.defaultAttributes.Type={value:typeName,range:[typeName],persistData:[{name:typeName}]};
  const field={name:'ECPlanText',visible:true};typed.attributes={publicAttributes:[field]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
  api.prepareFixedType(typed,{type:typeName,fail(error){throw error;}});assert.equal(field.visible,true);
 }
 // 숨김 조직 속성은 지정값만 저장하고, 직렬화 누락을 복원하며 중복시키지 않습니다.
@@ -347,19 +351,20 @@ for (const mode of ['unset', 'blank', 'existing', 'omitted', 'missing-group', 'm
  if(mode==='missing-definition'){assert.equal(result,false);assert.match(state.error.message,/sdxECOrganization/);}
  else {
   const rows=result.attributes.publicAttributes;
-  assert.equal(rows.length,1,mode);assert.equal(rows[0].value,['unset','blank'].includes(mode)?'old':'USER_ORG',mode);
+  assert.equal(rows.length,1,mode);assert.equal(rows[0].value,mode==='unset'?'MX':mode==='blank'?'old':'USER_ORG',mode);
   assert.equal(rows[0].visible,false);assert.equal(template.value,'initial');
-  if(!['unset','blank'].includes(mode))assert.equal(rows[0].modified,true);
+  if(mode!=='blank')assert.equal(rows[0].modified,true);
  }
  state.dispose();
 }
-console.log('PASS: hidden organization serialization supports configured value, omission, unchanged unset value and missing-definition rejection');
+console.log('PASS: hidden organization serialization supports configured value, omission, MX default and missing-definition rejection');
 
 // 선택 사항인 모델 필드: 검색어/기본값/BL 값은 저장하지 않고 실제 검색 선택만 반영합니다.
 for(const mode of ['empty','typed','autocomplete','chooser','missing-result-field','wrong-context','disabled']) {
  config={sdxECCAEnableAutoClassByOrganization:true,sdxECCAAutoClassType:'sdxECChangeAction',sdxECCAClassRuleMode:'fixed',sdxECCAFixedClassId:'C1',sdxECCAEnableModelSearch:mode!=='disabled'};
  const typed=data();typed.defaultAttributes.Type={value:'sdxECChangeAction',range:['sdxECChangeAction'],persistData:[{name:'sdxECChangeAction'}]};
  typed.attributes={publicAttributes:[{name:'sdxECType'},{name:'sdxECModel',value:'unselected-default',mandatory:false},{name:'sdxECModelText',value:'old-text'}]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
  const entries=metadata();api.attachBridge(typed,entries,{},'sdxECR');const state=entries[0].options.sdxECCAAutoSession;
  api.prepareFixedType(typed,state);let finish;const view={data:typed,onSubmit(callback){finish=callback;}};
  api.installFields({listview:view,skeleton:new Element()},{sdxECCAAutoSession:state});
@@ -440,7 +445,7 @@ for(const shape of ['missing-field','empty-field','getter-field','property-field
 {
  function openContextDialog(mode='fixed',bind=true) {
   config={sdxECCAEnableAutoClassByOrganization:true,sdxECCAAutoClassType:'sdxECChangeAction',sdxECCAClassRuleMode:mode,sdxECCAFixedClassId:'C1'};
-  const typed=data();typed.defaultAttributes.Type={value:'sdxECChangeAction',range:['sdxECChangeAction'],persistData:[{name:'sdxECChangeAction'}]};typed.attributes={publicAttributes:[{name:'sdxECType'},{name:'ECPlan',value:'keep'}]};
+  const typed=data();typed.defaultAttributes.Type={value:'sdxECChangeAction',range:['sdxECChangeAction'],persistData:[{name:'sdxECChangeAction'}]};typed.attributes={publicAttributes:[{name:'sdxECType'},{name:'ECPlan',value:'keep'},{name:'sdxECOrganization',visible:false}]};
   const entries=metadata();api.attachBridge(typed,entries,{},'sdxECR');
   let state=entries[0].options.sdxECCAAutoSession,current=state.context,finish;
   const view={data:typed,propModel:{get(key){return key==='New-SecurityContext'?{valueDB:current}:undefined;}},onSubmit(callback){finish=callback;}};
@@ -475,12 +480,14 @@ for(const shape of ['missing-field','empty-field','getter-field','property-field
  const queued=timers.get(closedSession.contextChangeTimer);closedSession.dispose();queued();assert.equal(cancelled.all.length,1);
  console.log('PASS: startup credential callback is not re-entered; rebuild waits for original callback and dialog binding, coalesces final model context and cancels on close');
  const d=openContextDialog();d.pump();const a=d.state(),oldRequest=d.ui().request();
+ a.organizationValue='USER_ORG';
  const oldModel=await d.complete();assert.equal(api.canSubmitDialog(d.dialog),true);
  let oldSubmit;d.view.onSubmit(result=>oldSubmit=result);const pendingSubmit=d.finish();
  d.setCurrent('ctx::Leader.Engineering.B');a.changeContext('ctx::Leader.Engineering.B');
  assert.equal(a.disposed,false);assert.equal(a.transitioning,true);assert.equal(api.prepareAttributes(oldModel,{attribute:[]}),false);
  oldRequest.onComplete({chains:new Map()});assert.equal(a.status,'loading');
  d.finishChange();const b=d.state();
+ assert.equal(b.organizationValue,'USER_ORG');
  assert.notEqual(a,b);assert.equal(a.disposed,true);assert.equal(b.status,'loading');assert.equal(d.facet.facetValidation,false);
  assert.equal(d.entries[0].options.sdxECCAAutoSession,b);assert.equal(d.entries[1].options.sdxECCAAutoSession,b);
  assert.equal(d.props.listview.data.attributes.publicAttributes[1].value,'keep');
@@ -492,6 +499,7 @@ for(const shape of ['missing-field','empty-field','getter-field','property-field
  assert.equal(api.checkFacetContext(d.props,{data:data()}),false);assert.equal(b.status,'ready');
  let outgoing;d.view.onSubmit(value=>outgoing=value);d.finish()({defaultAttributes:{Type:{value:b.type},SecurityContext:{value:b.context}},attributes:{publicAttributes:[]}});
  assert.equal(outgoing.defaultAttributes.SecurityContext.value,b.context);
+ assert.equal(outgoing.attributes.publicAttributes.find(row=>row.name==='sdxECOrganization').value,'USER_ORG');
  d.change('ctx::Leader.Engineering.C');d.pump();const stale=d.ui().request(),c=d.state();
  d.change(a.context);d.pump();assert.equal(c.disposed,true);assert.notEqual(d.state(),a);
  stale.onComplete({chains:new Map()});assert.equal(d.ui().selectedCount(),0);await d.complete();assert.equal(api.canSubmitDialog(d.dialog),true);
@@ -553,7 +561,10 @@ for(const shape of ['missing-field','empty-field','getter-field','property-field
   assert.equal(outgoing.basicAttributes.policy,policyName);
   assert.equal(outgoing.basicAttributes.vault,'Original Vault');
   assert.equal(outgoing.basicAttributes.description,'Keep description');
-  assert.equal(outgoing.attributes.publicAttributes.length,0);
+  assert.equal(outgoing.attributes.publicAttributes.length,1);
+  assert.equal(outgoing.attributes.publicAttributes[0].name,'sdxECOrganization');
+  assert.equal(outgoing.attributes.publicAttributes[0].value,'MX',policyName);
+  assert.equal(outgoing.attributes.publicAttributes[0].modified,true);
   view.onSubmit(result=>{received=result;});
   const parsed={defaultAttributes:typed.defaultAttributes,attributes:{publicAttributes:[]}};
   finish(parsed);assert.equal(received.basicAttributes.policy,policyName);assert.equal(received.basicAttributes.vault,'Original Vault');
@@ -570,6 +581,7 @@ for (const typeName of ['sdxECChangeAction','Change Order','Change Request']) {
  const typed=data();typed.defaultAttributes.Type={value:typeName,range:[typeName],persistData:[{name:typeName}]};
  const policy={name:'policy',value:'Old Policy',visible:true,storeLocalPreference:true};
  typed.attributes={publicAttributes:[{name:'sdxECType',value:'ECN'}],extensionAttributes:[policy]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
  typed.basicAttributes={policy:'Change Action',vault:'Keep Vault'};
  const state={type:typeName,createPolicy:'sdxECO',fail(error){throw error;}};
  api.prepareFixedType(typed,state);
@@ -588,6 +600,7 @@ for (const typeName of ['sdxECChangeAction','Change Order','Change Request']) {
  for (const policyName of ['sdxECR','sdxECO',undefined,'sdxEC']) {
   const typed=data();typed.defaultAttributes.Type={value:'sdxECChangeAction',range:['sdxECChangeAction'],persistData:[{name:'sdxECChangeAction'}]};
   typed.attributes={publicAttributes:[{name:'sdxECType',value:'ECN'}]};
+ typed.attributes.publicAttributes.push({name:'sdxECOrganization',visible:false});
   const facets=metadata();api.attachBridge(typed,facets,{},policyName);
   const state=facets[0].options.sdxECCAAutoSession;sessions.push(state);
   api.prepareFixedType(typed,state);
