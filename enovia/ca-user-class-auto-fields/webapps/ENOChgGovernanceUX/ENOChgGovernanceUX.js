@@ -14,7 +14,7 @@
  * G0: factory 시작의 function(e,t,i,n,o,a,s){ 와 원래 return{ 사이에 함수 두 개 추가.
  * G1: launchCreateChangeActionDialog(r)의 맨 마지막 (new e).CreateNew(d)만 교체.
  * G2: events.onSuccess의 마지막 let p={}부터 saveUserPreference(p)까지 교체.
- * Change Order는 아래 CO0/CO1/CO2를 별도 factory에 적용합니다. Change Request는 수정하지 않습니다.
+ * Change Order는 아래 CO0/CO1/CO2/CO3를 별도 factory에 적용합니다. Change Request는 수정하지 않습니다.
  */
 
 /* [2026 OOTB 헤더 유지] DS/ENOChgGovernanceUX/scripts/view/changeAction/ChgCreateChangeAction
@@ -183,4 +183,24 @@ if (!sdxECCACOIsEnabled()) {
     c[d.keys.createKeys.CO_DEF_TYPE] = t.result[0].type;
     l.saveUserPreference(c);
 }
+*/
+
+/* [CO3] createChangeOrder → events.onSuccess의 생성 후 상세 진입
+ * 커스텀 타입은 CA 상세 경로로 열고 일반 CO는 기존 경로를 유지합니다.
+ * 앞의 로더 처리와 뒤의 CO2 기본 타입 저장 조건은 그대로 둡니다.
+ */
+/* [원본에서 찾을 부분]
+let o=t.result[0].identifier,a={};a.context=o,a.type="ChangeOrder";let s=p("DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome"),r=p("DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil");s.launchPropertyPanelContext(a),r.displayObjectInfoInsideIDcard(o,!0)
+*/
+/* [아래 코드로 교체]
+let o = t.result[0].identifier, a = {};
+let isCustom = sdxECCACOIsEnabled();
+a.context = o;
+a.type = isCustom ? "ChangeAction" : "ChangeOrder";
+let s = p("DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome");
+let r = p(isCustom
+    ? "DS/ENOChgGovernanceUX/scripts/util/changeAction/ChgChangeActionUtil"
+    : "DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil");
+s.launchPropertyPanelContext(a);
+r.displayObjectInfoInsideIDcard(o, true)
 */

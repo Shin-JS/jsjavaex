@@ -69,6 +69,10 @@
       {
         "from": "let c={};c[d.keys.createKeys.CO_DEF_TYPE]=t.result[0].type,l.saveUserPreference(c)",
         "to": "let c = {};\nif (!sdxECCACOIsEnabled()) {\n    c[d.keys.createKeys.CO_DEF_TYPE] = t.result[0].type;\n    l.saveUserPreference(c);\n}"
+      },
+      {
+        "from": "let o=t.result[0].identifier,a={};a.context=o,a.type=\"ChangeOrder\";let s=p(\"DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome\"),r=p(\"DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil\");s.launchPropertyPanelContext(a),r.displayObjectInfoInsideIDcard(o,!0)",
+        "to": "let o = t.result[0].identifier, a = {};\nlet isCustom = sdxECCACOIsEnabled();\na.context = o;\na.type = isCustom ? \"ChangeAction\" : \"ChangeOrder\";\nlet s = p(\"DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome\");\nlet r = p(isCustom\n    ? \"DS/ENOChgGovernanceUX/scripts/util/changeAction/ChgChangeActionUtil\"\n    : \"DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil\");\ns.launchPropertyPanelContext(a);\nr.displayObjectInfoInsideIDcard(o, true)"
       }
     ],
     "referenceVersion": "R2026x",

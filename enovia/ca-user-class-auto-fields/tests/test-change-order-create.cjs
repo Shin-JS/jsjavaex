@@ -52,25 +52,31 @@ if(process.argv[2]) {
   const start=changed.indexOf('{')+1;changed=changed.slice(0,start)+spec.setup+changed.slice(start);
  } else for(const edit of spec.changes)assert(changed.includes(edit.to),'deployed CO entry: '+edit.to);
  function run(enabled,mode='ok') {
-  values.sdxECCAEnableAutoClassByOrganization=enabled;const calls=[],preferences=[];let captured,policy;
+  values.sdxECCAEnableAutoClassByOrganization=enabled;const calls=[],preferences=[],panels=[],details=[];let captured,policy;
   const command={isClickProcessing:true};
   const Launcher=function(){};Launcher.prototype.CreateNew=options=>{calls.push('native');captured=options;};
   const loader=(names,done,fail)=>{
    if(typeof names==='string')return names.endsWith('ChgCloudProbeUtils')?{cloudProbeUtils:{genericCommandClickEventForAnalytics(){calls.push('analytics');}}}:
-    names.endsWith('ChgChangeOrderHome')?{launchPropertyPanelContext(){calls.push('panel');}}:{displayObjectInfoInsideIDcard(){calls.push('idcard');}};
+    names.endsWith('ChgChangeOrderHome')?{launchPropertyPanelContext(options){panels.push(options);calls.push('panel');}}:{displayObjectInfoInsideIDcard(id,show){details.push({module:names,id,show});calls.push('idcard');}};
    calls.push('request');if(mode==='async-fail')return fail(Error('load failed'));if(mode==='throw')throw Error('sync failed');
    done({launch(options,settings){if(mode==='entry-fail')throw Error('entry failed');captured=options;policy=settings;calls.push('custom');}});
   };
   const factory=vm.runInNewContext('('+changed+')',{widget,console:{log(){},error(){}},document:{getElementsByClassName:()=>[]}});
   const module=factory({}, {}, {mask(){}}, {}, {}, {}, {}, {getGlobalVariable:()=>({tenant:'Tenant',getSecurityContext:()=> 'ctx'}),setDialogEventForLoader(){calls.push('loader');}},
    {getUserPreference:()=> 'Change Order',saveUserPreference:value=>preferences.push(value)},{keys:{createKeys:{CO_DEF_TYPE:'default-co'}}},Launcher,loader);
-  module.createChangeOrder(command);return {calls,preferences,command,options:captured,settings:policy};
+  module.createChangeOrder(command);return {calls,preferences,panels,details,command,options:captured,settings:policy};
  }
- for(const flag of [false,undefined,'false']){const r=run(flag);assert.deepEqual(r.calls,['analytics','native','loader']);r.options.events.onSuccess({result:[{identifier:'CO',type:'Change Order'}]});assert.equal(r.preferences.length,1);}
+ for(const flag of [false,undefined,'false']){
+  const r=run(flag);assert.deepEqual(r.calls,['analytics','native','loader']);r.options.events.onSuccess({result:[{identifier:'CO',type:'Change Order'}]});assert.equal(r.preferences.length,1);
+  assert.equal(r.panels[0].context,'CO');assert.equal(r.panels[0].type,'ChangeOrder');
+  assert.deepEqual(r.details,[{module:'DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil',id:'CO',show:true}]);
+ }
  for(const flag of [true,'true']){
   const r=run(flag);assert.deepEqual(r.calls,['analytics','request','custom','loader']);assert.equal(r.settings.policy,'sdxECO');assert.equal(r.settings.attributeControlState,'CREATE');
   assert.equal(r.options.type,'Change Order');assert.equal(r.options.context.header.SecurityContext,'ctx');
   r.options.events.onSuccess({result:[{identifier:'CO',type:'sdxECChangeAction'}]});assert.equal(r.preferences.length,0);assert.deepEqual(r.calls.slice(-2),['panel','idcard']);assert.equal(r.command.isClickProcessing,false);
+  assert.equal(r.panels[0].context,'CO');assert.equal(r.panels[0].type,'ChangeAction');
+  assert.deepEqual(r.details,[{module:'DS/ENOChgGovernanceUX/scripts/util/changeAction/ChgChangeActionUtil',id:'CO',show:true}]);
   for(const event of ['onFailure','onCancel']){const r=run(flag);r.options.events[event]({});assert.equal(r.command.isClickProcessing,false);}
  }
  values.sdxECCACOAttributeControlState='ECO_CREATE';assert.equal(run(true).settings.attributeControlState,'ECO_CREATE');

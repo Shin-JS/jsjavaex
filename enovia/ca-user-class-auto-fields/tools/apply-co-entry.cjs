@@ -53,7 +53,7 @@ if (require.main === module) {
     } else {
         const result = apply(fs.readFileSync(input, 'utf8'));
         fs.writeFileSync(output, result, {encoding: 'utf8', flag: 'wx'});
-        console.log('CO0/CO1/CO2 적용 완료: ' + output);
+        console.log('CO0/CO1/CO2/CO3 적용 완료: ' + output);
     }
 }
 
