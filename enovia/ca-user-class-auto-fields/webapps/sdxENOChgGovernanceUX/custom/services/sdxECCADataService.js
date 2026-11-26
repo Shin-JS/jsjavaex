@@ -287,10 +287,10 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControlService", [
     "DS/i3DXCompassPlatformServices/i3DXCompassPlatformServices"
 ], function (WAFData, Compass) {
     "use strict";
-    function parse(response, state) {
-        if (typeof response === "string") response = JSON.parse(response, state);
+    function parse(response, state, organization) {
+        if (typeof response === "string") response = JSON.parse(response);
         if (!response || response.success !== true || response.type !== "sdxECChangeAction" ||
-                response.organization !== "MX" || response.state !== state || !Array.isArray(response.attributes)) {
+                response.organization !== organization || response.state !== state || !Array.isArray(response.attributes)) {
             throw new Error("속성 제어 설정 응답을 확인해 주세요.");
         }
         var rules = new Map();
@@ -311,6 +311,10 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControlService", [
             return Promise.reject(new Error("속성 제어 조회 URL·권한 문맥·tenant·상태를 확인해 주세요."));
         }
         var state = request.state;
+        var organization = request.organizationCode === undefined ? "MX" : request.organizationCode;
+        if (organization !== "MX" && organization !== "NW") {
+            return Promise.reject(new Error("속성 제어 조회 사업부를 확인해 주세요."));
+        }
         var policy = request.policy;
         if (policy !== undefined && (typeof policy !== "string" || !/^[A-Za-z0-9_]{3,128}$/.test(policy))) {
             return Promise.reject(new Error("속성 제어 조회 policy를 확인해 주세요."));
@@ -332,11 +336,12 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControlService", [
             return new Promise(function (resolve, reject) {
                 var query = "?state=" + encodeURIComponent(state);
                 if (policy !== undefined) query += "&policy=" + encodeURIComponent(policy);
+                if (request.organizationCode !== undefined) query += "&organizationCode=" + encodeURIComponent(organization);
                 WAFData.authenticatedRequest(base + url + query, {method: "GET", type: "json", timeout: 10000,
                     proxy: "passport", authentication: "passport",
                     headers: {Accept: "application/json", SecurityContext: encodeURIComponent(request.securityContext)},
                     onComplete: function (response) {
-                        try { resolve(closed() ? null : parse(response, state)); } catch (error) { reject(error); }
+                        try { resolve(closed() ? null : parse(response, state, organization)); } catch (error) { reject(error); }
                     },
                     onFailure: function () { reject(new Error("속성 제어 설정 조회에 실패했습니다.")); },
                     onTimeout: function () { reject(new Error("속성 제어 설정 조회 시간이 초과되었습니다.")); }

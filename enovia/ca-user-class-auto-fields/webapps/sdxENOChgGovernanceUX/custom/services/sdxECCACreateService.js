@@ -64,6 +64,7 @@ var Dialog = BaseDialog.extend({
             });
             AutoClass.attachBridge(data, this.facets, Object.assign({}, options, {
                 tenant: this.options.sdxECCATenant,
+                organizationCode: this.options.sdxECCACreateSettings.organizationCode,
                 attributeControlState: this.options.sdxECCACreateSettings.attributeControlState
             }), this.options.sdxECCACreateSettings.policy);
             var properties = this.facets.find(function (entry) { return entry.facet.name === "ENOCreate"; });

@@ -28,7 +28,6 @@ import matrix.util.StringList;
 public class SdxEccaAttributeService extends RestService {
     // 등록창 속성 제어 기준정보 타입입니다.
     private static final String CONTROL_TYPE = "sdxECAttributeControl";
-    private static final String ORGANIZATION = "MX";
     private static final String[] FIELDS = {
         "sdxECAttributeName", "sdxECAttributeOrder", "sdxECAttributeOrganization",
         "sdxECAttributeState", "sdxECAttributeRead", "sdxECAttributeEdit",
@@ -40,7 +39,8 @@ public class SdxEccaAttributeService extends RestService {
     @Path("/control")
     @Produces("application/json")
     public Response readControl(@jakarta.ws.rs.core.Context HttpServletRequest request,
-            @QueryParam("state") String state, @QueryParam("policy") String policy) {
+            @QueryParam("state") String state, @QueryParam("policy") String policy,
+            @QueryParam("organizationCode") String organizationCode) {
         Context context = null;
         try {
             context = getAuthenticatedContext(request, true);
@@ -48,6 +48,8 @@ public class SdxEccaAttributeService extends RestService {
             // MQL where에 보간하기 전에 따옴표/역슬래시/연산자를 허용하지 않는 상태명만 받습니다.
             if (state == null || !state.matches("[\\p{L}\\p{N}_ .:-]{1,128}") ||
                     !state.equals(state.trim())) return error(400, "INVALID_STATE");
+            String organization = organizationCode == null ? "MX" : organizationCode;
+            if (!"MX".equals(organization) && !"NW".equals(organization)) return error(400, "INVALID_ORGANIZATION");
             StringList selects = new StringList();
             // 등록창은 저장에 사용하는 policy를 전달합니다. 기존 상태 전용 호출은 유지합니다.
             if (policy != null && (!policy.matches("[A-Za-z0-9_]{3,128}"))) {
@@ -55,7 +57,7 @@ public class SdxEccaAttributeService extends RestService {
             }
             for (String field : FIELDS) selects.add("attribute[" + field + "]");
             // DB 조회 단계부터 조건을 제한합니다. 다른 사업부/상태의 규칙은 읽지 않습니다.
-            String where = "attribute[sdxECAttributeOrganization] == 'MX' && " +
+            String where = "attribute[sdxECAttributeOrganization] == '" + organization + "' && " +
                 "attribute[sdxECAttributeState] == '" + state + "'";
             if (policy != null) {
                 where += " && attribute[sdxECAttributeType] == '" + policy.substring(policy.length() - 3) + "'";
@@ -63,7 +65,7 @@ public class SdxEccaAttributeService extends RestService {
             List rows = DomainObject.findObjects(context, CONTROL_TYPE, "*", "*", "*", "*",
                 where, false, selects);
             if (rows == null) throw new IllegalStateException("Control query returned null");
-            return Response.ok(makeResponse(rows, state).toString(), "application/json")
+            return Response.ok(makeResponse(rows, state, organization).toString(), "application/json")
                 .header("Cache-Control", "no-store").build();
         } catch (WebApplicationException exception) {
             return error(exception.getResponse().getStatus(), "AUTHENTICATION_FAILED");
@@ -81,14 +83,14 @@ public class SdxEccaAttributeService extends RestService {
         }
     }
 
-    static JsonObject makeResponse(List rows, String state) {
+    static JsonObject makeResponse(List rows, String state, String organization) {
         if (rows.size() > 1000) throw new IllegalArgumentException("Too many attribute controls");
         List<JsonObject> rules = new ArrayList<JsonObject>();
         Set<String> names = new HashSet<String>();
         for (Object item : rows) {
             if (!(item instanceof Map)) throw new IllegalArgumentException("Invalid control row");
             Map row = (Map) item;
-            if (!ORGANIZATION.equals(value(row, FIELDS[2])) || !state.equals(value(row, FIELDS[3]))) {
+            if (!organization.equals(value(row, FIELDS[2])) || !state.equals(value(row, FIELDS[3]))) {
                 throw new IllegalArgumentException("Unexpected control scope");
             }
             String name = value(row, FIELDS[0]);
@@ -104,7 +106,7 @@ public class SdxEccaAttributeService extends RestService {
         JsonArrayBuilder attributes = Json.createArrayBuilder();
         for (JsonObject rule : rules) attributes.add(rule);
         return Json.createObjectBuilder().add("success", true).add("type", "sdxECChangeAction")
-            .add("organization", ORGANIZATION).add("state", state).add("attributes", attributes).build();
+            .add("organization", organization).add("state", state).add("attributes", attributes).build();
     }
 
     private static String value(Map row, String name) {

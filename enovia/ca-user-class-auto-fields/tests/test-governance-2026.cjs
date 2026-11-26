@@ -61,3 +61,42 @@ const failed=run(true,'fail');assert.equal(failed.command.isClickProcessing,fals
 assert.equal(failed.calls.at(-1),'native-loader');
 for(const event of ['onFailure','onCancel']){const result=run(true);result.options.events[event]({});assert.equal(result.command.isClickProcessing,false);}
 console.log('PASS: actual R2026x Governance header/factory and p preference fragment; native loader/analytics/context/facets/events preserved; target and normal creation separated; other modules unchanged');
+
+// R2026x Welcome Panel 구성과 실제 이벤트 구독 콜백을 실행합니다.
+const hooks=require('./runtime-hooks.json');
+const panelId='DS/ENOChgGovernanceUX/scripts/components/welcomePanel/ChgGovWelcomePanelWrapper';
+const homeId='DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome';
+function patchedFactory(name) {
+ let body=defs.get(name).factory.toString();
+ for(const edit of hooks[name].changes) {
+  assert.equal(body.split(edit.from).length,2);
+  body=body.replace(edit.from,()=>edit.to);
+ }
+ new vm.Script('('+body+')');
+ return body;
+}
+const widget={getValue:key=>key==='sdxECCAEnableAutoClassByOrganization' && enabled};
+const panelFactory=vm.runInNewContext('('+patchedFactory(panelId)+')',{widget});
+let activities;
+function Panel(options){activities=options.activities;this.render=()=>{};}
+const PanelWrapper=panelFactory({}, {}, Panel, {PATH_NEW_CHANGE_ACTION:'NewChangeAction'}, {},
+ {CHG_GOV_Welcome_Activity_New_Change_Action:'New CA'}, {getGlobalVariable:()=>({})});
+function actions(flag){
+ enabled=flag;
+ new PanelWrapper().init({subscribe(){}});
+ return activities.find(group=>group.id==='start_activities').actions;
+}
+assert.deepEqual(Array.from(actions(false),item=>item.id),['NewChangeAction']);
+const buttons=actions(true);
+assert.deepEqual(Array.from(buttons,item=>item.text),['ECR 발의(MX)','ECR 발의(NW)']);
+const home=patchedFactory(homeId);
+const subscription=home.indexOf('this._applicationChannel.subscribe({event:"welcome-panel-action-selected"');
+const end=home.indexOf(',this._applicationChannel._pubsub',subscription);
+const launches=[], owner={};let click;
+vm.runInNewContext(home.slice(subscription,end),{_applicationChannel:{subscribe(event,fn){click=fn;}},
+ widget,i:owner,M:{launchCreateChangeActionDialog(command){launches.push(command);}}});
+click(buttons[0]);click(buttons[1]);click(buttons[1]);
+assert.deepEqual(launches.map(command=>command.organizationCode),['MX','NW']);
+launches[1].isClickProcessing=false;click(buttons[1]);
+assert.equal(launches.length,3);
+console.log('PASS: R2026x welcome actions, organization dispatch and independent click guards');

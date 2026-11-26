@@ -31,7 +31,16 @@ function build(engine){
  auto.prepareFixedType(data,session);assert.notEqual(session.status,'error');
  return {session,data,dialog};
 }
+const mx = entry.launch(caller, {organizationCode:'MX'});
+const nw = entry.launch(caller, {organizationCode:'NW'});
 const coState=build(co),caState=build(ca);
+for (const [engine, code] of [[nw,'NW'],[mx,'MX'],[nw,'NW']]) {
+ const {session}=build(engine);
+ assert.equal(session.organizationValue,code);
+ assert.equal(session.classCode,'EC_'+code);
+ assert.equal(session.createPolicy,'sdxECR');
+}
+assert.equal(coState.session.organizationValue,'MX');
 assert.equal(coState.session.createPolicy,'sdxECO');assert.equal(coState.session.attributeControlState,'CREATE');
 assert.equal(coState.data.attributes.publicAttributes[0].value,'ECO');assert.equal(coState.data.basicAttributes.policy,'sdxECO');
 assert.equal(caState.session.createPolicy,'sdxECR');assert.equal(caState.session.attributeControlState,'ECR_CREATE');

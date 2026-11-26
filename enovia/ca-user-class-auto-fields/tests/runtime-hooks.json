@@ -1,6 +1,6 @@
 {
   "DS/ENOChgGovernanceUX/scripts/view/changeAction/ChgCreateChangeAction": {
-    "setup": "// 아래 두 함수를 같은 ChgCreateChangeAction factory 안에 한 번 추가합니다.\nfunction sdxECCAIsEnabled() {\n    if (typeof widget === \"undefined\") {\n        return false;\n    }\n\n    var enabled = widget.getValue(\"sdxECCAEnableAutoClassByOrganization\");\n    return enabled === true || enabled === \"true\";\n}\n\nfunction sdxECCALaunch(options, Launcher, localRequire, command) {\n    if (!sdxECCAIsEnabled()) {\n        // [원본 흐름] 일반 위젯은 커스텀 파일을 요청하지 않습니다.\n        return (new Launcher).CreateNew(options);\n    }\n\n    function fail(error) {\n        if (command) {\n            command.isClickProcessing = false;\n        }\n        console.error(\"[sdxECCA] 생성창 준비에 실패했습니다.\", error);\n    }\n\n    try {\n        localRequire([\"DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService\"], function (entry) {\n            try {\n                // 대상 생성창만 전용 상속 엔진으로 실행합니다.\n                entry.launch(options);\n            } catch (error) {\n                fail(error);\n            }\n        }, fail);\n    } catch (error) {\n        fail(error);\n    }\n}\n",
+    "setup": "// 아래 두 함수를 같은 ChgCreateChangeAction factory 안에 한 번 추가합니다.\nfunction sdxECCAIsEnabled() {\n    if (typeof widget === \"undefined\") {\n        return false;\n    }\n\n    var enabled = widget.getValue(\"sdxECCAEnableAutoClassByOrganization\");\n    return enabled === true || enabled === \"true\";\n}\n\nfunction sdxECCALaunch(options, Launcher, localRequire, command) {\n    if (!sdxECCAIsEnabled()) {\n        // [원본 흐름] 일반 위젯은 커스텀 파일을 요청하지 않습니다.\n        return (new Launcher).CreateNew(options);\n    }\n\n    function fail(error) {\n        if (command) {\n            command.isClickProcessing = false;\n        }\n        console.error(\"[sdxECCA] 생성창 준비에 실패했습니다.\", error);\n    }\n\n    try {\n        localRequire([\"DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService\"], function (entry) {\n            try {\n                // 대상 생성창만 전용 상속 엔진으로 실행합니다.\n                entry.launch(options, {organizationCode: command && command.organizationCode});\n            } catch (error) {\n                fail(error);\n            }\n        }, fail);\n    } catch (error) {\n        fail(error);\n    }\n}\n",
     "changes": [
       {
         "from": "(new e).CreateNew(d),t.setDialogEventForLoader()",
@@ -73,6 +73,28 @@
       {
         "from": "let o=t.result[0].identifier,a={};a.context=o,a.type=\"ChangeOrder\";let s=p(\"DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome\"),r=p(\"DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil\");s.launchPropertyPanelContext(a),r.displayObjectInfoInsideIDcard(o,!0)",
         "to": "let o = t.result[0].identifier, a = {};\nlet isCustom = sdxECCACOIsEnabled();\na.context = o;\na.type = isCustom ? \"ChangeAction\" : \"ChangeOrder\";\nlet s = p(\"DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome\");\nlet r = p(isCustom\n    ? \"DS/ENOChgGovernanceUX/scripts/util/changeAction/ChgChangeActionUtil\"\n    : \"DS/ENOChgGovernanceUX/scripts/util/ChgChangeOrderHomeUtil\");\ns.launchPropertyPanelContext(a);\nr.displayObjectInfoInsideIDcard(o, true)"
+      }
+    ],
+    "referenceVersion": "R2026x",
+    "referenceBlob": "2e8f017f2471ff3fd657b862f2c4e201f9932906"
+  },
+  "DS/ENOChgGovernanceUX/scripts/components/welcomePanel/ChgGovWelcomePanelWrapper": {
+    "setup": "",
+    "changes": [
+      {
+        "from": "l.push({id:n.PATH_NEW_CHANGE_ACTION,text:a.CHG_GOV_Welcome_Activity_New_Change_Action,fonticon:\"change-action-add\",className:\"action-new\",isNotHighlightable:!0,tooltip:a.CHG_GOV_Welcome_Activity_New_Change_Action,category:\"View\"});",
+        "to": "l.push({id:n.PATH_NEW_CHANGE_ACTION,text:a.CHG_GOV_Welcome_Activity_New_Change_Action,fonticon:\"change-action-add\",className:\"action-new\",isNotHighlightable:!0,tooltip:a.CHG_GOV_Welcome_Activity_New_Change_Action,category:\"View\"});\nvar enabled = widget.getValue(\"sdxECCAEnableAutoClassByOrganization\");\nif (enabled === true || enabled === \"true\") {\n    var action = l.pop();\n    [\"MX\", \"NW\"].forEach(function (code) {\n        var label = \"ECR 발의(\" + code + \")\";\n        l.push(Object.assign({}, action, {id: \"sdxECRCreate\" + code, text: label, tooltip: label}));\n    });\n}"
+      }
+    ],
+    "referenceVersion": "R2026x",
+    "referenceBlob": "2e8f017f2471ff3fd657b862f2c4e201f9932906"
+  },
+  "DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome": {
+    "setup": "",
+    "changes": [
+      {
+        "from": "this._applicationChannel.subscribe({event:\"welcome-panel-action-selected\"},(function(e){",
+        "to": "this._applicationChannel.subscribe({event:\"welcome-panel-action-selected\"},(function(e){\nif (e && (e.id === \"sdxECRCreateMX\" || e.id === \"sdxECRCreateNW\")) {\n    var enabled = widget.getValue(\"sdxECCAEnableAutoClassByOrganization\");\n    if (enabled !== true && enabled !== \"true\") return;\n    var code = e.id === \"sdxECRCreateMX\" ? \"MX\" : \"NW\";\n    var commands = i.sdxECRCreateCommands || (i.sdxECRCreateCommands = {});\n    if (commands[code] && commands[code].isClickProcessing) return;\n    var command = {organizationCode: code, isClickProcessing: true};\n    commands[code] = command;\n    try {\n        M.launchCreateChangeActionDialog(command);\n    } catch (error) {\n        command.isClickProcessing = false;\n        throw error;\n    }\n    return;\n}\n"
       }
     ],
     "referenceVersion": "R2026x",

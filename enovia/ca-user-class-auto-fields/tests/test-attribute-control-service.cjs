@@ -24,6 +24,11 @@ const scope={tenant:'OnPremise',securityContext:'ctx::Leader.Org.Space',state:'C
   assert.equal((await api.read({...scope,policy})).size,1);
   assert.equal(request.url,'https://space/3dspace/resources/v1/modeler/sdxECCA/attributes/control?state=CREATE&policy='+policy);
  }
+ payload={...response([row()]),organization:'NW'};
+ assert.equal((await api.read({...scope,policy:'sdxECR',organizationCode:'NW'})).size,1);
+ assert.match(request.url,/policy=sdxECR&organizationCode=NW$/);
+ await assert.rejects(api.read({...scope,organizationCode:'MX'}));
+ request=null;await assert.rejects(api.read({...scope,organizationCode:'XX'}));assert.equal(request,null);
  for (const policy of ['',null,12,'EC',"sdxECR' || true",'sdxECR ']) {
   request=null;
   await assert.rejects(api.read({...scope,policy}));

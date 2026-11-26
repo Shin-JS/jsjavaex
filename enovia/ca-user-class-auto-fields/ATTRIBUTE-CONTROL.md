@@ -10,7 +10,8 @@
 ## 조회 기준과 동작
 
 - 제어 객체 타입: **sdxECAttributeControl**.
-- DB where 조건: sdxECAttributeOrganization=MX AND sdxECAttributeState=<JS에서 전달한 상태> AND sdxECAttributeType=<등록 policy의 마지막 3자리>.
+- DB where 조건: sdxECAttributeOrganization=<organizationCode> AND sdxECAttributeState=<JS에서 전달한 상태> AND sdxECAttributeType=<등록 policy의 마지막 3자리>.
+- ECR 발의 버튼이 선택한 MX 또는 NW를 organizationCode로 전달합니다. 생략한 요청은 기존 기본값 MX를 사용합니다.
 - 현재 사용자 인증 Context에서 조회하며 관리자 권한으로 전환하지 않습니다.
 - JS의 sdxECCAAttributeControlState 값을 state 쿼리 파라미터로 전달합니다. 서버는 상태를 하드코딩하지 않습니다.
   별도 전달이 없는 기존 등록창은 JS에서 CREATE를 기본값으로 사용합니다.

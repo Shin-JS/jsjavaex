@@ -83,7 +83,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
     function sdxECCACreateAutoSession(context, type, rule) {
         var session = {
             context: context, currentContext: context, type: type, rule: rule, controller: null,
-            // 사용자 부서 조회 연결 전에는 CA·CO 공통으로 MX를 사용합니다.
+            // 사업부를 지정하지 않은 기존 생성 경로의 기본값입니다.
             organizationValue: "MX",
             status: "loading", error: null, disposed: false, started: false, transitioning: false, contextChangeTimer: null,
             mandatory: null, mandatoryPrepared: false, mandatoryNames: [], attributesLoaded: false, fieldsMounted: false, validateFields: null,
@@ -224,10 +224,12 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         var context = createModel && typeof createModel.getSecurityContext === "function" ?
             createModel.getSecurityContext() : attrs && attrs.SecurityContext && attrs.SecurityContext.value;
         context = context || settings && settings.securityContext;
+        var code = settings && settings.organizationCode;
+        if (code !== undefined && code !== "MX" && code !== "NW") throw new Error("ECR 발의 사업부를 확인해 주세요.");
         var rule = null, configError = null;
         var typeDisplay = settingsValues.typeDisplay || "hidden";
         try {
-            var ruleMode = settingsValues.ruleMode || "code";
+            var ruleMode = code ? "code" : (settingsValues.ruleMode || "code");
             if (ruleMode !== "fixed" && ruleMode !== "department" && ruleMode !== "code") {
                 throw new Error("sdxECCAClassRuleMode는 code, fixed 또는 department로 지정해 주세요.");
             }
@@ -248,6 +250,10 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         session.typeDisplay = typeDisplay;
         session.ruleMode = ruleMode;
         session.classCode = settingsValues.classCode || "EC_MX";
+        if (code) {
+            session.organizationValue = code;
+            session.classCode = "EC_" + code;
+        }
         // 기존 LibraryName 설정값도 제목으로 해석하여 이전 위젯 설정을 호환합니다.
         session.libraryTitle = settingsValues.libraryTitle || settingsValues.libraryName || "EC Library";
         session.tenant = settings && settings.tenant || "OnPremise";
@@ -505,7 +511,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         });
     }
 
-    /** 기본 MX 또는 사용자 부서 조회값을 숨김 publicAttributes에도 저장합니다. */
+    /** 생성창의 사업부 값을 숨김 publicAttributes에도 저장합니다. */
     function sdxECCAPrepareOrganization(result, session, view) {
         var value = session.organizationValue;
         if (typeof value !== "string" || !value.trim()) return;
@@ -1608,7 +1614,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
             if (closed()) return null;
             return Service.read({securityContext: session.context, tenant: session.tenant,
                 url: options && options.url, state: session.attributeControlState,
-                policy: session.createPolicy, isCancelled: closed});
+                organizationCode: session.organizationValue, policy: session.createPolicy, isCancelled: closed});
         });
         return query.then(function (result) {
             if (closed() || !result) { cleanup(); return function () {}; }

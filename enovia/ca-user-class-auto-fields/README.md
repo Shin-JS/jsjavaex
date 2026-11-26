@@ -1,6 +1,5 @@
 # sdxECChangeAction 생성창 — ENONewWidget 원본 유지
 
-검토 브랜치: **`feature/ca-enonewwidget-untouched-2026`**. master에는 병합하지 않습니다.
 R2026x 소스를 우선 기준으로 합니다. 설치본의 릴리스·핫픽스 차이는 적용 전 대조합니다.
 
 ## 적용 범위
@@ -15,6 +14,17 @@ R2026x 소스를 우선 기준으로 합니다. 설치본의 릴리스·핫픽�
 원본 모듈/파일을 커스텀 이름으로 복제하지 않습니다. 공통 prototype이나 전역 RequireJS 설정도 변경하지 않습니다.
 분류 초기화·선택·속성 렌더링·저장은 기존 OOTB 경로와 F/M/P 연결을 사용합니다.
 이전 전체 무수정 브랜치의 직접 분류 초기화, 강제 번들 선로딩, 전용 분류 Controller와 자동 진단은 제거했습니다.
+
+## ECR 발의 사업부 선택
+
+커스텀 위젯의 시작 화면에서 **ECR 발의(MX)** 또는 **ECR 발의(NW)**를 선택합니다. 두 버튼은 같은 `sdxECR` 등록창을 열며 각 창은 선택한 사업부를 유지합니다.
+
+| 버튼 | 활성 분류 코드 | 속성 제어 사업부 | 저장 속성 `sdxECOrganization` |
+|---|---|---|---|
+| ECR 발의(MX) | EC_MX | MX | MX |
+| ECR 발의(NW) | EC_NW | NW | NW |
+
+기존 설치본에는 `ENOChgGovernanceUX.js` 수정 메모의 G0 함수와 파일 끝의 ECR 버튼 두 조각을 적용합니다. Create·AutoClass·Data 서비스와 서버의 `SdxEccaAttributeService`도 함께 갱신합니다. NW 사용에는 EC Library의 활성 EC_NW 클래스와 등록 상태에 해당하는 NW/ECR 속성 제어 데이터가 필요합니다.
 
 ## Change Order 생성 적용 — 2026-11-13
 

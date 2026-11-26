@@ -71,7 +71,7 @@ function sdxECCALaunch(options, Launcher, localRequire, command) {
         localRequire(["DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService"], function (entry) {
             try {
                 // 대상 생성창만 전용 상속 엔진으로 실행합니다.
-                entry.launch(options);
+                entry.launch(options, {organizationCode: command && command.organizationCode});
             } catch (error) {
                 fail(error);
             }
@@ -204,3 +204,42 @@ let r = p(isCustom
 s.launchPropertyPanelContext(a);
 r.displayObjectInfoInsideIDcard(o, true)
 */
+
+/* [ECR 발의 버튼] DS/ENOChgGovernanceUX/scripts/components/welcomePanel/ChgGovWelcomePanelWrapper
+ * 아래 원문을 찾아 교체합니다.
+l.push({id:n.PATH_NEW_CHANGE_ACTION,text:a.CHG_GOV_Welcome_Activity_New_Change_Action,fonticon:"change-action-add",className:"action-new",isNotHighlightable:!0,tooltip:a.CHG_GOV_Welcome_Activity_New_Change_Action,category:"View"});
+ * 교체 코드
+l.push({id:n.PATH_NEW_CHANGE_ACTION,text:a.CHG_GOV_Welcome_Activity_New_Change_Action,fonticon:"change-action-add",className:"action-new",isNotHighlightable:!0,tooltip:a.CHG_GOV_Welcome_Activity_New_Change_Action,category:"View"});
+var enabled = widget.getValue("sdxECCAEnableAutoClassByOrganization");
+if (enabled === true || enabled === "true") {
+    var action = l.pop();
+    ["MX", "NW"].forEach(function (code) {
+        var label = "ECR 발의(" + code + ")";
+        l.push(Object.assign({}, action, {id: "sdxECRCreate" + code, text: label, tooltip: label}));
+    });
+}
+ */
+
+/* [ECR 발의 버튼] DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome
+ * 아래 원문을 찾아 교체합니다.
+this._applicationChannel.subscribe({event:"welcome-panel-action-selected"},(function(e){
+ * 교체 코드
+this._applicationChannel.subscribe({event:"welcome-panel-action-selected"},(function(e){
+if (e && (e.id === "sdxECRCreateMX" || e.id === "sdxECRCreateNW")) {
+    var enabled = widget.getValue("sdxECCAEnableAutoClassByOrganization");
+    if (enabled !== true && enabled !== "true") return;
+    var code = e.id === "sdxECRCreateMX" ? "MX" : "NW";
+    var commands = i.sdxECRCreateCommands || (i.sdxECRCreateCommands = {});
+    if (commands[code] && commands[code].isClickProcessing) return;
+    var command = {organizationCode: code, isClickProcessing: true};
+    commands[code] = command;
+    try {
+        M.launchCreateChangeActionDialog(command);
+    } catch (error) {
+        command.isClickProcessing = false;
+        throw error;
+    }
+    return;
+}
+
+ */
