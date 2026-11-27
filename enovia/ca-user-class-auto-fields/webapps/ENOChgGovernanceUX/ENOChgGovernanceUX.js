@@ -220,6 +220,49 @@ if (enabled === true || enabled === "true") {
 }
  */
 
+/* [ECR 발의 버튼] ENOChgGovernance.js의 start_activities.action 배열을 사용하는 설치본
+ * 위 l.push 교체와 이 배열 교체 중 설치본에 맞는 하나를 적용합니다.
+ * start_activities 객체를 만드는 문장 앞의 동일 함수에 아래 변수를 추가합니다.
+
+var sdxEcrDefaultAction = {
+    id: n.PATH_NEW_CHANGE_ACTION,
+    text: 'ECR 발의',
+    fonticon: 'change-action-add',
+    className: 'action-new',
+    isNotHighlightable: !0,
+    tooltip: 'ECR 발의',
+    category: ' View'
+};
+var sdxEcrEnabled = widget.getValue('sdxECCAEnableAutoClassByOrganization');
+var sdxEcrWelcomeActions = [sdxEcrDefaultAction];
+
+if (sdxEcrEnabled === true || sdxEcrEnabled === 'true') {
+    sdxEcrWelcomeActions = ['MX', 'NW'].map(function (code) {
+        var label = 'ECR 발의(' + code + ')';
+        return Object.assign({}, sdxEcrDefaultAction, {
+            id: 'sdxECRCreate' + code,
+            text: label,
+            tooltip: label
+        });
+    });
+}
+
+ * action 배열에서 기존 ECR 발의 객체만 ...sdxEcrWelcomeActions로 교체합니다.
+ * 교체 후 배열 예시
+
+{
+    id: 'start_activities',
+    title: a.CHG_GOV_WelcomActivity_startActivities,
+    action: [
+        ...sdxEcrWelcomeActions
+        // 다른 항목이 있으면 위에 쉼표를 추가하고 기존 항목을 이어 둡니다.
+    ]
+}
+
+ * 기존 category 값의 앞 공백과 action 키를 유지합니다.
+ * 아래 welcome-panel-action-selected 처리와 위 [G0] 런처 연결을 함께 적용합니다.
+ */
+
 /* [ECR 발의 버튼] DS/ENOChgGovernanceUX/scripts/view/ChgChangeOrderHome
  * 아래 원문을 찾아 교체합니다.
 this._applicationChannel.subscribe({event:"welcome-panel-action-selected"},(function(e){
