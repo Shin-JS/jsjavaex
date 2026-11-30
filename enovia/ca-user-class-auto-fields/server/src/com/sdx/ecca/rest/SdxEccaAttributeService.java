@@ -14,10 +14,9 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import matrix.db.Context;
@@ -85,8 +84,7 @@ public class SdxEccaAttributeService extends RestService {
 
     static JsonObject makeResponse(List rows, String state, String organization) {
         if (rows.size() > 1000) throw new IllegalArgumentException("Too many attribute controls");
-        List<JsonObject> rules = new ArrayList<JsonObject>();
-        Set<String> names = new HashSet<String>();
+        Map<String, JsonObject> rulesByName = new HashMap<>();
         for (Object item : rows) {
             if (!(item instanceof Map)) throw new IllegalArgumentException("Invalid control row");
             Map row = (Map) item;
@@ -94,13 +92,19 @@ public class SdxEccaAttributeService extends RestService {
                 throw new IllegalArgumentException("Unexpected control scope");
             }
             String name = value(row, FIELDS[0]);
-            if (name.isEmpty() || !names.add(name)) throw new IllegalArgumentException("Empty or duplicate attribute name");
+            if (name.isEmpty()) throw new IllegalArgumentException("Empty attribute name");
             String order = value(row, FIELDS[1]);
             if (!order.matches("[0-9]{1,9}")) throw new IllegalArgumentException("Invalid attribute order: " + name);
-            rules.add(Json.createObjectBuilder().add("name", name).add("order", Integer.parseInt(order))
+            JsonObject rule = Json.createObjectBuilder().add("name", name).add("order", Integer.parseInt(order))
                 .add("read", flag(row, FIELDS[4])).add("edit", flag(row, FIELDS[5]))
-                .add("mandatory", flag(row, FIELDS[6])).add("mandatoryCheck", flag(row, FIELDS[7])).build());
+                .add("mandatory", flag(row, FIELDS[6])).add("mandatoryCheck", flag(row, FIELDS[7])).build();
+            JsonObject existing = rulesByName.putIfAbsent(name, rule);
+            if (existing != null && !existing.equals(rule)) {
+                throw new IllegalArgumentException("Conflicting attribute controls: " + name
+                    + " (organization=" + organization + ", state=" + state + ")");
+            }
         }
+        List<JsonObject> rules = new ArrayList<>(rulesByName.values());
         rules.sort(Comparator.comparingInt((JsonObject rule) -> rule.getInt("order"))
             .thenComparing(rule -> rule.getString("name")));
         JsonArrayBuilder attributes = Json.createArrayBuilder();

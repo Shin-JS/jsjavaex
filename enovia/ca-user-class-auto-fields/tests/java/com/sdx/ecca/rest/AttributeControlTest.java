@@ -64,7 +64,25 @@ public class AttributeControlTest {
         for (String order : Arrays.asList("","-1","1.5","1000000000")) {
             DomainObject.rows=Arrays.asList(row("A",order));check(call().getStatus()==409,"Invalid order rejected");
         }
-        DomainObject.rows=Arrays.asList(row("A","1"),row("A","2"));check(call().getStatus()==409,"Duplicate attribute rejected");
+        Map equivalent=row(" A ","01");
+        equivalent.put("attribute[sdxECAttributeEdit]","X");
+        DomainObject.rows=Arrays.asList(row("B","2"),row("A","1"),equivalent,row("A","1"));
+        result=call();
+        check(result.getStatus()==200,"Equivalent duplicates accepted");
+        rows=json(result).getJsonArray("attributes");
+        check(rows.size()==2 && rows.getJsonObject(0).equals(a)
+            && rows.getJsonObject(1).getString("name").equals("B"),"Duplicates collapsed and rules sorted");
+        DomainObject.rows=Arrays.asList(row("A","1"),row("A","2"));
+        check(call().getStatus()==409,"Conflicting order rejected");
+        for (String flag : flagNames) {
+            Map conflict=row("A","1");
+            String key="attribute[sdxECAttribute"+flag+"]";
+            conflict.put(key,"Y".equals(conflict.get(key))?"N":"Y");
+            DomainObject.rows=Arrays.asList(row("A","1"),conflict);
+            result=call();
+            check(result.getStatus()==409 && json(result).getString("error").equals("INVALID_ATTRIBUTE_CONTROL"),
+                "Conflicting flag rejected: "+flag);
+        }
         Map wrong=row("A","1");wrong.put("attribute[sdxECAttributeOrganization]","VD");
         DomainObject.rows=Arrays.asList(wrong);check(call().getStatus()==409,"Cross-scope result rejected");
         DomainObject.rows=Collections.emptyList();check(json(call()).getJsonArray("attributes").isEmpty(),"Empty allowlist is valid");
