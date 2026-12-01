@@ -13,11 +13,13 @@ public class JpoOnlyNumberingTest {
         String name = "temporary";
         String type = "sdxECChangeAction";
         String policy = "sdxECR";
+        String organization = "MX";
+        String divisionCode = "W";
         String maxSuffix = null;
         int renames = 0;
         boolean conflict, permissionFailure, aborted, changedName;
         Context context = new Context();
-        String prefix() { return ("sdxECO".equals(policy) ? "ECO-W" : "ECR-W") + DAY; }
+        String prefix() { return policy.substring(3) + "-" + divisionCode + DAY; }
         void install() {
             DomainObject.nameHandler = (ctx, id, candidate) -> {
                 check(ctx == context && "own-id".equals(id));
@@ -33,7 +35,12 @@ public class JpoOnlyNumberingTest {
             MQLCommand.handler = (cmd, args) -> {
                 if (cmd.startsWith("print")) {
                     if (cmd.contains("sdxECType") || args.contains("attribute[sdxECType]")) {
-                        throw new AssertionError("Create Action must not query the not-yet-saved sdxECType");
+                        throw new AssertionError("Numbering must use the policy for the change kind");
+                    }
+                    if (cmd.equals("print bus $1 select $2 dump")) {
+                        check(args.size() == 2 && "own-id".equals(args.get(0))
+                                && "attribute[sdxECOrganization]".equals(args.get(1)));
+                        return organization;
                     }
                     if (cmd.contains("select type")) return type;
                     if (cmd.contains("select policy")) return policy;
@@ -54,9 +61,10 @@ public class JpoOnlyNumberingTest {
                 throw new AssertionError(cmd);
             };
         }
-        void run() throws Exception {
+        void run(String... eventArgs) throws Exception {
             install();
-            new sdxEcrNumbering_mxJPO(context, null).createAction(context, new String[]{"own-id"});
+            String[] args = eventArgs.length == 0 ? new String[]{"own-id"} : eventArgs;
+            new sdxEcrNumbering_mxJPO(context, null).createAction(context, args);
         }
     }
     static Fixture fixture(String policy) { Fixture f = new Fixture(); f.policy = policy; return f; }
@@ -83,15 +91,24 @@ public class JpoOnlyNumberingTest {
             }
             f = fixture(policy); f.name = (kind.equals("ECR") ? "ECO" : "ECR") + "-W2610210001";
             fails(f); check(f.renames == 0);
-            f = fixture(policy); f.context.user = "unmapped-user"; fails(f);
+            for (String invalid : new String[]{null, "", "  ", "-", "unrecognized"}) {
+                f = fixture(policy); f.organization = invalid; fails(f); check(f.renames == 0);
+            }
+            f = fixture(policy); f.name = kind + "-W2610210001"; f.organization = "NW";
+            f.run(); check(f.renames == 0);
+            for (String[] division : new String[][]{{" nw ", "N"}, {"VD", "V"}, {"DA", "A"}, {"HME", "H"}}) {
+                f = fixture(policy); f.organization = division[0]; f.divisionCode = division[1];
+                f.run("own-id", "sdxECOrganization"); check(f.name.equals(f.prefix() + "0001"));
+            }
             f = fixture(policy); f.maxSuffix = "9999"; f.run(); check(f.name.equals(prefix + "A001"));
             f = fixture(policy); f.maxSuffix = "Z998"; f.run(); check(f.name.equals(prefix + "Z999"));
             f = fixture(policy); f.maxSuffix = "A000"; fails(f); check(f.renames == 0);
             f = fixture(policy); f.install();
-            for (String[] badArgs : new String[][]{null, {}, {"own-id", "MX"}, {"${OBJECTID}"}, {""}}) {
+            for (String[] badArgs : new String[][]{null, {}, {"own-id", ""}, {"own-id", "${ATTRNAME}"},
+                    {"own-id", "sdxECOrganization", "extra"}, {"${OBJECTID}"}, {""}}) {
                 try {
                     new sdxEcrNumbering_mxJPO(f.context, null).createAction(f.context, badArgs);
-                    throw new AssertionError("Expected exactly one resolved objectId");
+                    throw new AssertionError("Expected valid resolved trigger arguments");
                 } catch (IllegalArgumentException expected) { }
             }
         }
@@ -102,6 +119,8 @@ public class JpoOnlyNumberingTest {
         check(eco.name.equals("ECO-W" + DAY + "0001"));
         Fixture f = new Fixture(); f.type = "Change Action"; f.run(); check(f.renames == 0);
         f = new Fixture(); f.policy = "Change Action"; fails(f);
+        f = new Fixture(); f.organization = null;
+        f.run("own-id", "sdxECReason"); check(f.renames == 0);
         check(sdxEcrNumbering_mxJPO.class.getDeclaredMethods().length == 1);
         System.out.println("ECR/ECO JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
     }

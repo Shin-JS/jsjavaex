@@ -10,9 +10,11 @@ spec.loader.exec_module(module)
 class RegistrationTest(unittest.TestCase):
     def test_preserves_entire_inherited_input_and_macro(self):
         text = module.render("sdxECChangeAction", "emxTriggerManager",
-                             "TypeAllCreateAction TypeChangeActionCreateAction", 100)
-        self.assertIn('input "TypeAllCreateAction TypeChangeActionCreateAction TypesdxECChangeActionCreateActionEcrNumber"', text)
+                             "TypeAllModifyAttributeAction TypeChangeActionModifyAttributeAction", 100)
+        self.assertIn('input "TypeAllModifyAttributeAction TypeChangeActionModifyAttributeAction TypesdxECChangeActionModifyAttributeActionEcrNumber"', text)
         self.assertIn('"eService Program Argument 1" "${OBJECTID}"', text)
+        self.assertIn('"eService Program Argument 2" "${ATTRNAME}"', text)
+        self.assertIn('add trigger modifyattribute action emxTriggerManager', text)
         self.assertIn('"eService Error Type" "Error"', text)
 
     def test_does_not_replace_custom_program_or_empty_manager(self):
@@ -21,7 +23,7 @@ class RegistrationTest(unittest.TestCase):
                 module.render("sdxECChangeAction", program, inputs, 100)
 
     def test_rejects_duplicate_and_injection(self):
-        for inputs in ['TypesdxECChangeActionCreateActionEcrNumber', 'old"; delete type Part;']:
+        for inputs in ['TypesdxECChangeActionModifyAttributeActionEcrNumber', 'old"; delete type Part;']:
             with self.assertRaises(ValueError):
                 module.render("sdxECChangeAction", "emxTriggerManager", inputs, 100)
         with self.assertRaises(ValueError):
@@ -29,7 +31,7 @@ class RegistrationTest(unittest.TestCase):
 
     def test_new_chain_is_explicit(self):
         text = module.render("sdxECChangeAction", "none", "", 1)
-        self.assertIn('input "TypesdxECChangeActionCreateActionEcrNumber"', text)
+        self.assertIn('input "TypesdxECChangeActionModifyAttributeActionEcrNumber"', text)
 
 
 if __name__ == "__main__":

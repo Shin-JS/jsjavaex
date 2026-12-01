@@ -1,4 +1,4 @@
-"""Prepare, but never execute, MQL after inspecting the effective Create Action chain."""
+"""Prepare, but never execute, MQL after inspecting the effective Modify Attribute Action chain."""
 import argparse
 from pathlib import Path
 
@@ -19,17 +19,18 @@ def render(target_type, program, existing_input, sequence):
         raise ValueError("Provide the complete existing manager input, including inherited rules")
     if sequence < 1:
         raise ValueError("Sequence must be positive and ordered after the inspected existing rules")
-    custom = "TypesdxECChangeActionCreateActionEcrNumber"
+    custom = "TypesdxECChangeActionModifyAttributeActionEcrNumber"
     inputs = existing_input.split()
     if custom in inputs:
         raise ValueError("ECR rule already present; inspect the current registration instead of adding it again")
     combined = " ".join(inputs + [custom])
     return '''# Generated review artifact. Run in MQL only after TRIGGER-INTEGRATION.md steps.
 # This does not insert/compile the JPO or deploy its Java dependencies.
-# Existing effective Create Action manager input is preserved below.
-add bus "eService Trigger Program Parameters" "TypesdxECChangeActionCreateActionEcrNumber" "EcrNumbering" policy "eService Trigger Program Policy" vault "eService Administration" owner "creator" "eService Program Name" "sdxEcrNumbering" "eService Method Name" "createAction" "eService Sequence Number" "''' + str(sequence) + '''" "eService Program Argument 1" "${OBJECTID}" "eService Error Type" "Error";
-promote bus "eService Trigger Program Parameters" "TypesdxECChangeActionCreateActionEcrNumber" "EcrNumbering";
-modify type ''' + quoted(target_type) + ''' add trigger create action emxTriggerManager input ''' + quoted(combined) + ''';
+# Existing effective Modify Attribute Action manager input is preserved below.
+# Remove the old numbering rule from the Create Action chain during deployment.
+add bus "eService Trigger Program Parameters" "TypesdxECChangeActionModifyAttributeActionEcrNumber" "EcrNumbering" policy "eService Trigger Program Policy" vault "eService Administration" owner "creator" "eService Program Name" "sdxEcrNumbering" "eService Method Name" "createAction" "eService Sequence Number" "''' + str(sequence) + '''" "eService Program Argument 1" "${OBJECTID}" "eService Program Argument 2" "${ATTRNAME}" "eService Error Type" "Error";
+promote bus "eService Trigger Program Parameters" "TypesdxECChangeActionModifyAttributeActionEcrNumber" "EcrNumbering";
+modify type ''' + quoted(target_type) + ''' add trigger modifyattribute action emxTriggerManager input ''' + quoted(combined) + ''';
 '''
 
 

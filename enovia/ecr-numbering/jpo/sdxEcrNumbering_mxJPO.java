@@ -7,25 +7,30 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 
-/** Immediate create action; args contains only the new object's OBJECTID. */
+/** Number the object after sdxECOrganization is saved in the update transaction. */
 public class sdxEcrNumbering_mxJPO {
     public sdxEcrNumbering_mxJPO(Context context, String[] args) { }
 
     public int createAction(Context context, String[] args) throws Exception {
         final String targetType = "sdxECChangeAction";
+        final String organizationAttribute = "sdxECOrganization";
         final int maxOrdinal = 9999 + 26 * 999;
         final int maxAttempts = 100;
 
+        if (args == null || args.length < 1 || args.length > 2 || args[0] == null
+                || args[0].trim().isEmpty() || args[0].contains("${")) {
+            throw new IllegalArgumentException("Pass the resolved object ID and, for the trigger, the attribute name");
+        }
+        if (args.length == 2) {
+            if (args[1] == null || args[1].trim().isEmpty() || args[1].contains("${")) {
+                throw new IllegalArgumentException("Pass the resolved ${ATTRNAME} argument");
+            }
+            if (!organizationAttribute.equals(args[1])) return 0;
+        }
         if (context.getTransactionType() != Context.TRANSACTION_TYPE_UPDATE) {
             throw new IllegalStateException("Requires the caller's active update transaction");
-        }
-        if (args == null || args.length != 1 || args[0] == null
-                || args[0].trim().isEmpty() || args[0].contains("${")) {
-            throw new IllegalArgumentException("Pass one resolved ${OBJECTID} argument");
         }
         String objectId = args[0].trim();
 
@@ -35,8 +40,7 @@ public class sdxEcrNumbering_mxJPO {
             throw new IllegalStateException("Missing object type");
         }
         if (!targetType.equals(type.trim())) return 0;
-        // User attributes are saved after this create action in this flow.
-        // Determine ECR/ECO from the creation policy, not the later sdxECType value.
+        // The policy determines the number series.
         String policy = MQLCommand.exec(context, "print bus $1 select policy dump", Arrays.asList(objectId));
         if (policy == null || policy.trim().isEmpty()) {
             throw new IllegalStateException("Missing object policy");
@@ -73,16 +77,10 @@ public class sdxEcrNumbering_mxJPO {
         if (revision == null) throw new IllegalStateException("Missing revision result buffer");
         revision = revision.trim(); // An empty revision is valid.
 
-        // Configure exact SERVER credential/login mappings here before deployment.
-        // A verified department lookup, when available, also belongs in this block.
-        Map<String, String> roles = new HashMap<String, String>();
-        Map<String, String> users = new HashMap<String, String>();
-        // roles.put("ctx::VPLMProjectLeader.REAL_ORGANIZATION.REAL_SPACE", "MX");
-        // users.put("REAL_LOGIN_NAME", "MX");
-        String division = roles.get(context.getRole());
-        if (division == null) division = users.get(context.getUser());
-        if (division == null) {
-            throw new IllegalStateException("Configure the server user/credential division mapping in createAction");
+        String division = MQLCommand.exec(context, "print bus $1 select $2 dump",
+                Arrays.asList(objectId, "attribute[" + organizationAttribute + "]"));
+        if (division == null || division.trim().isEmpty() || "-".equals(division.trim())) {
+            throw new IllegalStateException("Missing sdxECOrganization for " + objectId);
         }
         String divisionCode;
         switch (division.trim().toUpperCase(Locale.ROOT)) {
@@ -91,7 +89,7 @@ public class sdxEcrNumbering_mxJPO {
             case "VD": case "V": divisionCode = "V"; break;
             case "DA": case "A": divisionCode = "A"; break;
             case "HME": case "H": divisionCode = "H"; break;
-            default: throw new IllegalArgumentException("Unknown division: " + division);
+            default: throw new IllegalArgumentException("Unknown sdxECOrganization: " + division);
         }
         // Capture once; retries across midnight stay in the same daily series.
         LocalDate day = LocalDate.now(ZoneId.of("Asia/Seoul"));
