@@ -167,6 +167,7 @@ async function flush(){await new Promise(setImmediate);}
  const refreshed=controller();
  await load(refreshed);
  refreshed.editPropertiesUI._switchEditionMode();
+ delete refreshed._sdxRules;
  const updated=row();
  const updatedField=updated.results[0].data.find(f=>f.name==='Optional');
  updatedField.value=updatedField.valueDB='saved';
@@ -177,7 +178,7 @@ async function flush(){await new Promise(setImmediate);}
  refreshed._onCompleteCommit(commit('B'));
  assert.equal(refreshes,0,'실패하거나 다른 객체의 저장 응답이면 재조회하지 않음');
  refreshed._onCompleteCommit(commit('A'));
- assert.equal(refreshes,1,'현재 CA 저장 성공 시 누락된 속성도 서버에서 재조회');
+ assert.equal(refreshes,1,'속성 제어 규칙 없이도 현재 CA 저장 성공 시 서버에서 재조회');
  await refresh;
  refreshed.editPropertiesUI._switchEditionMode();
  assert.equal(refreshed.editPropertiesUI.editMode,false);
