@@ -245,6 +245,30 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             if (!this._sdxPending) return this._parent.apply(this, arguments);
         },
 
+        _onCompleteCommit: function (response) {
+            var model = this.getModel(), revision = this._sdxRevision;
+            var result = this._parent.apply(this, arguments);
+            if (!this._sdxRules || this._sdxDisposed || this._sdxPending || !model ||
+                    this.getModel() !== model || this._sdxRevision !== revision ||
+                    response.success === false || response.error || response.UXMessage ||
+                    response.transactionid || (response.errors && response.errors.length) ||
+                    !Array.isArray(response.results)) return result;
+
+            var id = model.get("objectId");
+            var successful = response.results.every(function (item) {
+                return item.status >= 200 && item.status < 300 && item.body &&
+                    !item.body.error && !(item.body.errors && item.body.errors.length);
+            });
+            if (successful && id && response.results.some(function (item) {
+                var physicalId = item.body.physicalid;
+                return physicalId === id || (physicalId && physicalId.value === id);
+            })) {
+                // 저장 응답에 누락된 속성도 기존 상세 조회 경로에서 최신 값을 읽습니다.
+                this.onRefresh();
+            }
+            return result;
+        },
+
         onAction: function () {
             if (!this._sdxPending) return this._parent.apply(this, arguments);
         },

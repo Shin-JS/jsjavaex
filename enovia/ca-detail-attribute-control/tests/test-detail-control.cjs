@@ -9,7 +9,8 @@ const services = {getWidgetValue(){}, setWidgetValue(){}, getTenantID:()=> 'OnPr
 const globals = {window:{top:{performance:{mark(){}}}}, UWA:{
  is:(v,t)=>t===undefined ? v!==undefined && v!==null : typeof v===t,
  clone:v=>structuredClone(v)
-}, define(id,deps,factory){definitions.set(id,{deps:Array.from(deps),factory});}, console, setTimeout};
+}, define(id,deps,factory){definitions.set(id,{deps:Array.from(deps),factory});},
+ require(){}, console, setTimeout};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),globals);
 function definition(name){return definitions.get('DS/EditPropWidget/'+name);}
 function factory(name, dependencies){const d=definition(name);return d.factory(...d.deps.map(x=>dependencies[x]||{}));}
@@ -39,6 +40,9 @@ const Parent=factory('facets/Properties/EditPropController',{
  'DS/EditPropWidget/constants/EditPropConstants':constants,
  'DS/EditPropWidget/models/EditPropAttributeModel':Field,
  'DS/WidgetServices/WidgetServices':services,
+ 'DS/ENOCollabToolsUI/tracker/ENOCollabTracker':{
+  createValidationEventFromEvent(){},checkAndTrackPageEvent(){}
+ },
  'i18n!DS/EditPropWidget/assets/nls/langEditProp':nls
 });
 let read, requests=[], saved=0, destroyed=0;
@@ -55,7 +59,8 @@ function makeModel(id='A'){
  return {get:k=>attrs[k],set(k,v){if(typeof k==='object')Object.assign(attrs,k);else attrs[k]=v;},
   getAllAttributes:()=>attrs,values:()=>Object.values(attrs),getTenant:()=>attrs.tenant,
   getChangedValues:()=>changed,setChangedValues:v=>{changed=v;},clearChangedValue:()=>{changed={};},
-  isMergedModel:()=>false,addEvent(){},getOptions:()=>({objectId:id}),destroy(){}};
+  isMergedModel:()=>false,addEvent(){},getOptions:()=>({objectId:id}),destroy(){},
+  resetAllErrors(){},getAttributeFromField(){},saveInitialValues(){}};
 }
 function label(){const icons=[];const result={icons,ownerDocument:{createElement:()=>({style:{}})},
  querySelectorAll:selector=>icons.filter(i=>selector==='.mandIcon'&&i.className.includes('mandIcon')),
@@ -72,7 +77,7 @@ function controller({enabled=true,types=['sdxECChangeAction']}={}){
  let organizers={};
  c.editPropertiesUI={editMode:false,isReadOnly:false,elements:{},
   _ManageValidButton(){},setAccordionProperties(){},isReadonly(){return this.isReadOnly;},
-  switchComponentMode(v){this.isReadOnly=v;},setOption(){},
+  switchComponentMode(v){this.isReadOnly=v;},setOption(){},setError(msg){c.notifs.push(msg);},
   updateTable(){c.builds++;const fields=[];for(const f of c.model.values()){
    if(!(f instanceof Field)||f.isTransient)continue;const l=label();
    if(f.mandatory)l.appendChild({className:'mandIcon',style:{}});
@@ -158,6 +163,25 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(validator.validateModels([c.model]),null);
  await c.onSave();await flush();assert.equal(saved,1,'입력 후 OOTB 저장 경로 사용');
  c.editPropertiesUI._switchEditionMode();assert.equal(find(c,'Both').mandatory,false);assert.equal(iconVisible('Both'),0);
+
+ const refreshed=controller();
+ await load(refreshed);
+ refreshed.editPropertiesUI._switchEditionMode();
+ const updated=row();
+ const updatedField=updated.results[0].data.find(f=>f.name==='Optional');
+ updatedField.value=updatedField.valueDB='saved';
+ let refreshes=0, refresh;
+ refreshed.onRefresh=()=>{refreshes++;refresh=load(refreshed,updated);};
+ const commit=(id,status=200)=>({results:[{status,body:{physicalid:{value:id}}}]});
+ refreshed._onCompleteCommit(commit('A',403));
+ refreshed._onCompleteCommit(commit('B'));
+ assert.equal(refreshes,0,'실패하거나 다른 객체의 저장 응답이면 재조회하지 않음');
+ refreshed._onCompleteCommit(commit('A'));
+ assert.equal(refreshes,1,'현재 CA 저장 성공 시 누락된 속성도 서버에서 재조회');
+ await refresh;
+ refreshed.editPropertiesUI._switchEditionMode();
+ assert.equal(refreshed.editPropertiesUI.editMode,false);
+ assert.equal(find(refreshed,'Optional').value,'saved','같은 CA의 조회 모드에서 저장값을 표시');
 
  requests=[];read=r=>Promise.resolve(r.state==='ECR_CREATE'?new Map():rules());
  const fallback=controller();await load(fallback);assert.deepEqual(requests,['ECR_CREATE','CREATE']);
