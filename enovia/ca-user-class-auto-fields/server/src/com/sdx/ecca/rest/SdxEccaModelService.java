@@ -14,6 +14,8 @@ import jakarta.ws.rs.core.Response;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import matrix.db.BusinessObject;
+import matrix.db.BusinessObjectWithSelect;
 import matrix.db.Context;
 import matrix.util.StringList;
 
@@ -21,6 +23,13 @@ import matrix.util.StringList;
 @Path("/models")
 public class SdxEccaModelService extends RestService {
     private static final String MODEL_TYPE = "sdxMTopAssy";
+    private static final String[] REPRESENTATIVE_MODEL_ATTRIBUTES = {
+        "sdxMbomReferenceExt.sdxMPartPlantOrigin",
+        "sdxMbomReferenceExt.sdxMPartSpec",
+        "sdxMbomReferenceExt.sdxMTempPartNo",
+        "sdxMbomReferenceExt.sdxMRealPartNo",
+        "sdxMbomReferenceExt.sdxMPartReleaseAdmin"
+    };
     private static final Logger LOG = Logger.getLogger(SdxEccaModelService.class.getName());
 
     @GET
@@ -52,15 +61,18 @@ public class SdxEccaModelService extends RestService {
             // 상속/부착 interface를 포함한 이 객체의 속성값을 읽습니다. 관계 속성은 제외합니다.
             Map attributes = object.getAttributeMap(userContext);
             JsonObjectBuilder values = Json.createObjectBuilder();
-            for (Object key : attributes.keySet()) {
-                Object value = attributes.get(key);
-                if (value instanceof Iterable) {
-                    jakarta.json.JsonArrayBuilder items = Json.createArrayBuilder();
-                    for (Object item : (Iterable<?>) value) items.add(item == null ? "" : item.toString());
-                    values.add(key.toString(), items);
-                } else {
-                    values.add(key.toString(), value == null ? "" : value.toString());
-                }
+            for (Object key : attributes.keySet()) addAttribute(values, key.toString(), attributes.get(key));
+
+            // Local attributes with the same short name must be selected through their own interface.
+            StringList qualifiedSelects = new StringList();
+            for (String name : REPRESENTATIVE_MODEL_ATTRIBUTES) qualifiedSelects.add("attribute[" + name + "].value");
+            BusinessObjectWithSelect qualified = new BusinessObject((String) info.get("id"))
+                    .select(userContext, qualifiedSelects);
+            for (int i = 0; i < REPRESENTATIVE_MODEL_ATTRIBUTES.length; i++) {
+                StringList selected = qualified.getSelectHolder().getSelectDataList(qualifiedSelects.get(i));
+                if (selected == null || selected.isEmpty()) continue;
+                Object value = selected.size() == 1 ? selected.get(0) : selected;
+                addAttribute(values, REPRESENTATIVE_MODEL_ATTRIBUTES[i], value);
             }
             return Response.ok(Json.createObjectBuilder()
                 .add("success", true)
@@ -81,6 +93,16 @@ public class SdxEccaModelService extends RestService {
                 try { userContext.shutdown(); }
                 catch (Exception error) { LOG.log(Level.WARNING, "[sdxECCA] Context shutdown failed", error); }
             }
+        }
+    }
+
+    private static void addAttribute(JsonObjectBuilder values, String name, Object value) {
+        if (value instanceof Iterable) {
+            jakarta.json.JsonArrayBuilder items = Json.createArrayBuilder();
+            for (Object item : (Iterable<?>) value) items.add(item == null ? "" : item.toString());
+            values.add(name, items);
+        } else {
+            values.add(name, value == null ? "" : value.toString());
         }
     }
 

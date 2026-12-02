@@ -56,6 +56,9 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
             if (!field || typeof field.getIdentifier !== "function" || !fieldValue(field, "isUIModified")) return;
             var name = fieldValue(field, "name");
             if (!name || name === "sdxECModel" || /^(?:New-)?(?:Type|SecurityContext|project|organisation|organization|role)$/i.test(name)) return;
+            var automatic = model.sdxECCAModelAutoValues && model.sdxECCAModelAutoValues.get(name);
+            if (automatic !== undefined && automatic === fieldValue(field, "valueDB") &&
+                    automatic === fieldValue(field, "value")) return;
             if (classId && fieldValue(field, "facet") !== classId) return;
             inputs.set(field.getIdentifier(), {
                 name: name, value: fieldValue(field, "value"), valueDB: fieldValue(field, "valueDB")
@@ -1687,6 +1690,13 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
 define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require) {
     "use strict";
     var MODEL_TYPE = "sdxMTopAssy";
+    var REPRESENTATIVE_FIELDS = {
+        "sdxMbomReferenceExt.sdxMPartPlantOrigin": "sdxECModelStep",
+        "sdxMbomReferenceExt.sdxMPartSpec": "sdxECModelCategory",
+        "sdxMbomReferenceExt.sdxMTempPartNo": "sdxECModelProduct",
+        "sdxMbomReferenceExt.sdxMRealPartNo": "sdxModelProjectName",
+        "sdxMbomReferenceExt.sdxMPartReleaseAdmin": "sdxECModelProjectCode"
+    };
     function install(facet, session, config) {
         if (session.type !== "sdxECChangeAction" || config.enabled === false || config.enabled === "false") return function () {};
         var disposed = false, search = null, loading = false, observer = null, mounted = null, toolkit = null;
@@ -1697,24 +1707,46 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             var value = field && typeof field.get === "function" ? field.get(key) : undefined;
             return value != null ? value : field && field[key];
         }
-        function fieldModel() {
+        function fieldModel(name) {
             var model = facet.listview && facet.listview.propModel;
-            var fields = model && typeof model.getAttributeFromField === "function" && model.getAttributeFromField("name", "sdxECModel");
+            var fields = model && typeof model.getAttributeFromField === "function" && model.getAttributeFromField("name", name || "sdxECModel");
             return fields && fields[0];
         }
         function message(text) { if (mounted) mounted.error.textContent = text; }
-        function write(value) {
-            var current = fieldModel();
-            if (!toolkit || !current || read(current, "readOnly") || read(current, "visible") === false) return;
-            if (read(current, "valueDB") === value && read(current, "value") === value) return;
+        function write(value, name) {
+            var current = fieldModel(name);
+            if (!toolkit || !current || (name && read(current, "name") !== name) ||
+                    read(current, "readOnly") || read(current, "isReadOnly") === true || read(current, "visible") === false) return false;
+            if (read(current, "valueDB") === value && read(current, "value") === value) return false;
             var updated = new toolkit.AttributeModel(current);
             updated.set("value", value); updated.set("valueDB", value);
             updated.set("isModified", true); updated.set("isUIModified", true);
             facet.listview.propModel.set(current.getIdentifier(), updated);
+            return true;
+        }
+        function fillRepresentativeFields(attributes) {
+            if (session.createPolicy !== "sdxECR") return;
+            var model = facet.listview.propModel;
+            var applied = model.sdxECCAModelAutoValues || new Map();
+            Object.keys(REPRESENTATIVE_FIELDS).forEach(function (source) {
+                var name = REPRESENTATIVE_FIELDS[source], value = attributes[source];
+                if (Array.isArray(value) && value.length === 1) value = value[0];
+                if (typeof value === "string" && write(value, name)) applied.set(name, value);
+            });
+            model.sdxECCAModelAutoValues = applied;
         }
         function forget() {
             detailNumber++; session.modelSearchLoading = false;
             session.modelSearchSelection = null; write("");
+            var model = facet.listview && facet.listview.propModel;
+            var applied = model && model.sdxECCAModelAutoValues;
+            if (applied) {
+                applied.forEach(function (value, name) {
+                    var field = fieldModel(name);
+                    if (read(field, "valueDB") === value && read(field, "value") === value) write("", name);
+                });
+                applied.clear();
+            }
         }
         function syncNode(record) {
             if (!mounted || !mounted.auto) return;
@@ -1755,9 +1787,9 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
                 record = Object.assign({}, record, {name: details.name, attributes: details.attributes});
                 value = record[valueField];
                 if (typeof value !== "string" || !value) throw new Error("모델의 저장값을 확인해 주세요.");
-                // 필드별 자동 채움은 여기서 record.attributes["속성명"]을 사용합니다.
                 session.modelSearchSelection = {id: record.id, type: MODEL_TYPE, value: value, context: context, record: record};
                 session.modelSearchLoading = false;
+                fillRepresentativeFields(record.attributes);
                 write(value); syncNode(record); message("");
             }).catch(function (error) {
                 if (stale()) return;

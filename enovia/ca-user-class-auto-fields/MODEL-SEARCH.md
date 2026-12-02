@@ -88,15 +88,19 @@ SecurityContext를 요청의 login 범위에 전달합니다. 돋보기는 기�
 ### 필드별 값 반영 위치
 
 `sdxECCAAutoClassService.js` C7의 `accept(record)` 내부 `then(function (details) {...})`에서
-`record.attributes`를 설정한 다음 주석 위치에 필드별 반영 코드를 작성합니다.
+`record.attributes`를 읽어 ECR 생성창의 다음 필드를 채웁니다.
+서버는 지정된 interface의 값을 조회하고 응답에도 전체 속성명을 키로 사용합니다.
 
-```javascript
-var modelCode = record.attributes["sdxModelCode"];
-// 위 값을 대상 propModel의 value/valueDB에 설정합니다.
-```
+| 원본 sdxMTopAssy 속성 | ECR 속성 |
+| --- | --- |
+| `sdxMbomReferenceExt.sdxMPartPlantOrigin` | `sdxECModelStep` |
+| `sdxMbomReferenceExt.sdxMPartSpec` | `sdxECModelCategory` |
+| `sdxMbomReferenceExt.sdxMTempPartNo` | `sdxECModelProduct` |
+| `sdxMbomReferenceExt.sdxMRealPartNo` | `sdxModelProjectName` |
+| `sdxMbomReferenceExt.sdxMPartReleaseAdmin` | `sdxECModelProjectCode` |
 
-조회 완료 이후 `session.modelSearchSelection.record.attributes`로도 접근할 수 있습니다.
-자동 매핑할 대상 필드/속성명은 아직 지정하지 않았으므로 매핑 코드는 추가하지 않았습니다.
+자동 입력은 생성창에서 표시되고 편집 가능한 필드에 적용하며, 한 필드에 여러 원본 값이 반환되면 임의로 합치지 않습니다.
+모델 선택이 해제되면 해당 모델에서 자동으로 들어온 값은 비웁니다. 그 뒤 사용자가 직접 편집한 값은 보존합니다.
 조회 중에는 저장을 막고, 조회 실패 시 선택을 비웁니다. 다른 선택/입력 변경/문맥 전환/
 창 종료/재렌더링 후 도착한 이전 응답은 적용하지 않습니다.
 

@@ -23,10 +23,22 @@ class Tree {constructor(){this.roots=[];}addRoot(node){this.roots.push(node);}}
 class Model {
  constructor(m){Object.assign(this,m);}
  get(k){return this[k];}set(k,v){this[k]=v;}
- getIdentifier(){return 'ExtensionsFacet-sdxECModel';}
+ getIdentifier(){return 'ExtensionsFacet-'+this.name;}
 }
+const representativeValues={
+ 'sdxMbomReferenceExt.sdxMPartPlantOrigin':'STEP',
+ 'sdxMbomReferenceExt.sdxMPartSpec':'CATEGORY',
+ 'sdxMbomReferenceExt.sdxMTempPartNo':'PRODUCT',
+ 'sdxMbomReferenceExt.sdxMRealPartNo':'PROJECT-NAME',
+ 'sdxMbomReferenceExt.sdxMPartReleaseAdmin':'PROJECT-CODE'
+};
+const representativeTargets={
+ sdxECModelStep:'STEP',sdxECModelCategory:'CATEGORY',sdxECModelProduct:'PRODUCT',
+ sdxModelProjectName:'PROJECT-NAME',sdxECModelProjectCode:'PROJECT-CODE'
+};
 function fixture(mode={}) {
  let api,observer,current=new Model({name:'sdxECModel',value:'unselected-default',valueDB:'unselected-default',visible:true,mandatory:false});
+ const representative=Object.fromEntries(Object.keys(representativeTargets).map(name=>[name,new Model({name,value:'',valueDB:'',visible:true})]));
  const autos=[],requests=[],pending=[],searches=[],details=[];let destroyed=0,changes=0,bundle=false;
  class Auto {
   constructor(options){this.options=options;this.content=new Element();this.input=new Element('input');this.content.appendChild(this.input);this.events=new Map();autos.push(this);}
@@ -38,7 +50,8 @@ function fixture(mode={}) {
   destroy(){this.destroyed=true;if(this.content.parentNode)this.content.parentNode.removeChild(this.content);}
  }
  const service={normalize:normalizer,readAttributes(scope){
-   const result={success:true,id:scope.id,name:scope.id==='CHOOSER-ID'?'CHOOSER':scope.id.replace(/^ID-/,''),type:'sdxMTopAssy',attributes:{sdxModelCode:'CODE',Description:'한글'}};
+   const result={success:true,id:scope.id,name:scope.id==='CHOOSER-ID'?'CHOOSER':scope.id.replace(/^ID-/,''),type:'sdxMTopAssy',
+    attributes:{sdxModelCode:'CODE',Description:'한글',...representativeValues}};
    if(!mode.deferDetails)return Promise.resolve(result);
    return new Promise((resolve,reject)=>details.push({scope,result,resolve,reject}));
  },search(scope){return new Promise((resolve,reject)=>pending.push({scope,resolve,reject}));}};
@@ -46,9 +59,10 @@ function fixture(mode={}) {
  const target=new Element(),nativeBox=new Element(),nativeInput=new Element('input');nativeBox.style.display='flex';nativeBox.appendChild(nativeInput);target.appendChild(nativeBox);
  const line={_idAttr:current.getIdentifier(),elements:{flexLine:new Element()}};line.elements.flexLine.formValue=target;
  const form={fields:[line]};
- const session={type:mode.type||'sdxECChangeAction',context:'ctx::Leader.Org.Space',tenant:'OnPremise',status:'ready'};
+ const session={type:mode.type||'sdxECChangeAction',createPolicy:mode.policy||'sdxECR',context:'ctx::Leader.Org.Space',tenant:'OnPremise',status:'ready'};
  const facet={skeleton:new Element(),listview:{
-  propModel:{getAttributeFromField:()=>[current],set(id,m){assert.equal(id,current.getIdentifier());current=m;changes++;}},
+  propModel:{getAttributeFromField(key,name){assert.equal(key,'name');return name==='sdxECModel'?[current]:representative[name]?[representative[name]]:[];},
+   set(id,m){assert.equal(id,m.getIdentifier());if(m.name==='sdxECModel')current=m;else representative[m.name]=m;changes++;}},
   propUI:{getFormSection:()=>({getOrganizers:()=>({Default:{_forms:[form]}})})}
  }};
  vm.runInNewContext(source,{console:{error(){}},Map,Promise,document:{createElement:tag=>new Element(tag)},MutationObserver:class{constructor(fn){observer=fn;}observe(){}disconnect(){observer=null;}},
@@ -67,7 +81,7 @@ function fixture(mode={}) {
   });}
  });
  const cleanup=api.install(facet,session,{enabled:mode.enabled,allowedTypes:'IGNORED',valueField:'name'});
- return {session,facet,line,autos,pending,searches,details,requests,target,nativeBox,nativeInput,mode,cleanup,observe:()=>observer?.(),current:()=>current,destroyed:()=>destroyed,changes:()=>changes};
+ return {session,facet,line,autos,pending,searches,details,requests,target,nativeBox,nativeInput,representative,mode,cleanup,observe:()=>observer?.(),current:()=>current,destroyed:()=>destroyed,changes:()=>changes};
 }
 const record=(name='MODEL-1')=>({id:'ID-'+name,name,title:'Title '+name,type:'sdxMTopAssy'});
 const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
@@ -83,7 +97,14 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  f.pending[0].resolve([record()]);const tree=await p;auto.selectedItems=tree.roots[0];await settle();
  assert.equal(f.current().valueDB,'MODEL-1');assert.equal(f.session.modelSearchSelection.id,'ID-MODEL-1');
  assert.equal(f.current().isModified,true);assert.equal(f.current().isUIModified,true);
+ for(const [name,value] of Object.entries(representativeTargets)){
+  const field=f.representative[name];
+  assert.equal(field.value,value);assert.equal(field.valueDB,value);assert.equal(field.isModified,true);assert.equal(field.isUIModified,true);
+ }
+ f.representative.sdxECModelStep.valueDB='Manual';
+ f.representative.sdxECModelStep.value='Manual';
  auto.type('edited');assert.equal(f.current().valueDB,'');assert.equal(f.session.modelSearchSelection,null);assert.equal(auto.selectedItems,undefined);assert.equal(auto.lastQuery,'edited');
+ assert.equal(f.representative.sdxECModelStep.valueDB,'Manual');assert.equal(f.representative.sdxECModelCategory.valueDB,'');
  // Unregistered/free-input nodes cannot become saved values.
  auto.selectedItems=new Node({label:'manual',value:'manual'});assert.equal(f.current().valueDB,'');
  // Out-of-order suggestions are discarded and cannot select an old object.
@@ -127,14 +148,21 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  detail.details[1].resolve(detail.details[1].result);await settle();
  assert.equal(detail.current().valueDB,'SECOND');assert.equal(detail.session.modelSearchSelection.record.attributes.sdxModelCode,'CODE');
  assert.equal(detail.session.modelSearchSelection.record.attributes.Description,'한글');assert.equal(detail.session.modelSearchLoading,false);
+ assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'PROJECT-CODE');
+ detail.details[0].result.attributes['sdxMbomReferenceExt.sdxMPartReleaseAdmin']='STALE';
  detail.details[0].resolve(detail.details[0].result);await settle();assert.equal(detail.current().valueDB,'SECOND');
+ assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'PROJECT-CODE');
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('CLEAR')]);await settle();
  detail.autos[0].selectedItems=undefined;detail.details[2].resolve(detail.details[2].result);await settle();
  assert.equal(detail.current().valueDB,'');assert.equal(detail.session.modelSearchSelection,null);
+ assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'');
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('FAIL')]);await settle();
  detail.details[3].reject(new Error('no access'));await settle();assert.equal(detail.session.modelSearchLoading,false);assert.equal(detail.session.modelSearchSelection,null);
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('CONTEXT')]);await settle();
  detail.session.context='ctx::Leader.Other.Space';detail.details[4].resolve(detail.details[4].result);await settle();assert.equal(detail.current().valueDB,'');
  detail.cleanup();assert.equal(detail.session.modelSearchLoading,false);
+ const eco=fixture({policy:'sdxECO'});eco.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();
+ eco.searches[0].in_apps_callback([record('ECO')]);await settle();
+ assert.equal(eco.current().valueDB,'ECO');assert.equal(eco.representative.sdxECModelStep.valueDB,'');eco.cleanup();
  console.log('PASS: OOTB selection-only autocomplete + fixed-type chooser, optional empty value, query invalidation, typed/free/late result rejection, scope propagation, remount/cleanup, core failure isolation and bundle retry');
 })().catch(error=>{console.error(error);process.exitCode=1;});
