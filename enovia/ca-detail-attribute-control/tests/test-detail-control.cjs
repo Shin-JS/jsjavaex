@@ -214,6 +214,26 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(find(c,'Basic').readOnly,false);assert.equal(find(c,'PlanCCMAttr').visible,true);
  assert.equal(validator.validateModels([c.model]),null,'조회 모드에서는 초기 필수 오류 없음');
  assert.equal(Object.keys(c.model.getChangedValues()).length,0,'UI 규칙으로 값 변경을 만들지 않음');
+ const ordering=controller(),orderingResponse=row(),orderingRules=rules();
+ orderingResponse.results[0].extensions={CustomExt:{deploymentExtension:true}};
+ orderingResponse.results[0].data.push(
+  {name:'ExtendedFirst',nls:'ExtendedFirst',path:'ExtendedFirst',type:'string',value:'a',readOnly:false,
+   extension:'CustomExt',UIPosition:9},
+  {name:'BasicSecond',nls:'BasicSecond',path:'BasicSecond',type:'string',value:'b',readOnly:false,UIPosition:1});
+ orderingRules.set('ExtendedFirst',{read:true,edit:true,order:2});
+ orderingRules.set('BasicSecond',{read:true,edit:true,order:10});
+ read=()=>Promise.resolve(orderingRules);
+ await load(ordering,orderingResponse);
+ const first=find(ordering,'ExtendedFirst'),second=find(ordering,'BasicSecond');
+ const Form=factory('form/Form',{'DS/EditPropWidget/models/CommonAbstract':Root,
+  'DS/EditPropWidget/models/EditPropAttributeModel':Field,
+  'DS/WidgetServices/WidgetServices':{compareValue:(a,b)=>b.localeCompare(a,undefined,{numeric:true,sensitivity:'base'})}});
+ const nativeOrder=[];
+ Form.prototype.setModel.call({clear(){},_addLine(model,field){nativeOrder.push(field.get('name'));}},
+  ordering.model,{attrs:[second,first]});
+ assert.deepEqual(nativeOrder,['ExtendedFirst','BasicSecond'],'native form order follows numeric rule across base and extension');
+ assert.equal(first.get('extension'),'CustomExt','기존 확장 속성 구획을 유지');
+ read=()=>Promise.resolve(rules());
  c.editPropertiesUI._switchEditionMode();
  assert.equal(find(c,'Both').mandatory,true);assert.equal(find(c,'Icon').mandatory,false);
  assert.equal(find(c,'Check').mandatory,true);assert.equal(find(c,'Optional').mandatory,false);

@@ -80,7 +80,10 @@ OOTB 변경은 `ENOChgGovernanceUX.js` 안 D0의 한 생성자에 한정됩니�
 | Edit | 값 표시 | 기존 OOTB 권한도 허용하고 Edit=Y일 때만 편집 |
 | Mandatory | 아이콘 없음 | 표시 가능한 편집 필드에 필수 아이콘 |
 | MandatoryCheck | 필수 빈값 검증 없음 | 기존 OOTB mandatory 모델 속성에 연결 |
-| Order | 기존 OOTB 구획 안에서 순서 적용 | 동일 |
+| Order | 모델 변환 후 같은 OOTB 구획 안에서 `order` 오름차순 | 동일 |
+
+기본/확장 속성이 같은 폼에 있으면 `order`를 공통 순서 기준으로 적용합니다.
+섹션과 그룹의 구성은 OOTB 구분을 따릅니다.
 
 기존 서버 `visible=false`/읽기 전용/객체 수정 권한을 풀지 않습니다.
 UI 위치가 없어 OOTB가 표시 대상에서 제외하는 기본/그룹 속성도 임의로 되살리지 않습니다.

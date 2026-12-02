@@ -151,7 +151,6 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                     next.readOnly = !show || readonly(field) || !rule.edit;
                     // 조회 모드의 초기 빈값 오류를 만들지 않습니다. 편집 시 모델에 설정합니다.
                     next.mandatory = false;
-                    if (rule && field.UIPosition !== undefined && field.UIPosition !== null) next.UIPosition = rule.order;
                     return next;
                 });
             });
@@ -289,6 +288,23 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 self.switchSaveButton(false);
                 self._setError(error.message || "상세 속성 설정을 조회하지 못했습니다.", "error");
             });
+        },
+
+        _buildFromResponse: function () {
+            var result = this._parent.apply(this, arguments);
+            var rules = this._sdxRules, model = this.getModel();
+            if (!rules || !model || model.isMergedModel()) return result;
+
+            // OOTB prepends a deployment/mask rank to UIPosition. Use one rank for
+            // controlled fields after conversion so Order controls sorting within each form.
+            var fields = model.getAllAttributes();
+            Object.keys(fields).forEach(function (id, index) {
+                var field = fields[id];
+                if (!field || typeof field.get !== "function" || field.get("visible") !== true) return;
+                var rule = ruleFor(rules, field.get("name"));
+                if (rule) field.set("positionUI", "1-1-" + rule.order + "-" + index);
+            });
+            return result;
         },
 
         _installDetailUI: function () {
