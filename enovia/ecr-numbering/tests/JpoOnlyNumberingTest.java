@@ -17,12 +17,13 @@ public class JpoOnlyNumberingTest {
         String divisionCode = "W";
         String maxSuffix = null;
         int renames = 0;
-        boolean conflict, permissionFailure, aborted, changedName;
+        boolean conflict, permissionFailure, aborted, changedName, queryFailure;
         Context context = new Context();
         String prefix() { return policy.substring(3) + "-" + divisionCode + DAY; }
         void install() {
             DomainObject.nameHandler = (ctx, id, candidate) -> {
                 check(ctx == context && "own-id".equals(id));
+                check(!ctx.elevated);
                 renames++;
                 if (permissionFailure) throw new Exception("permission denied");
                 if (conflict && renames == 1) {
@@ -34,6 +35,7 @@ public class JpoOnlyNumberingTest {
             };
             MQLCommand.handler = (cmd, args) -> {
                 if (cmd.startsWith("print")) {
+                    check(!context.elevated);
                     if (cmd.contains("sdxECType") || args.contains("attribute[sdxECType]")) {
                         throw new AssertionError("Numbering must use the policy for the change kind");
                     }
@@ -48,12 +50,15 @@ public class JpoOnlyNumberingTest {
                     return name;
                 }
                 if (cmd.contains("select id")) {
+                    check(context.elevated);
                     check(args.get(1).equals(prefix() + "0001"));
                     return conflict ? type + "|" + prefix() + "0001||other-id" : "";
                 }
                 if (cmd.startsWith("temp")) {
                     // Exact series restriction is part of every max-number query.
                     check(args.get(1).equals(prefix() + "*"));
+                    if (queryFailure) throw new Exception("lookup failed");
+                    if (!context.elevated) return ""; // Simulate active-space visibility.
                     return maxSuffix == null ? ""
                         : type + "|" + prefix() + maxSuffix + "||" + prefix() + maxSuffix;
                 }
@@ -94,6 +99,10 @@ public class JpoOnlyNumberingTest {
             String kind = policy.substring(3), prefix = kind + "-W" + DAY;
             Fixture f = fixture(policy); f.run(); check(f.name.equals(prefix + "0001"));
             f = fixture(policy); f.maxSuffix = "A999"; f.run(); check(f.name.equals(prefix + "B001"));
+            f = fixture(policy); f.maxSuffix = "0042"; f.run();
+            check(f.renames == 1 && f.name.equals(prefix + "0043") && !f.context.elevated);
+            f = fixture(policy); f.queryFailure = true; fails(f);
+            check(f.renames == 0 && !f.context.elevated);
             f = fixture(policy); f.conflict = true; f.run();
             check(f.renames == 2 && f.name.equals(prefix + "0002"));
             f = fixture(policy); f.permissionFailure = true; fails(f); check(f.renames == 1);

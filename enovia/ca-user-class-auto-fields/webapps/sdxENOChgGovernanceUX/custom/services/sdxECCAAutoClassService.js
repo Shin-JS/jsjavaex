@@ -253,6 +253,9 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         session.typeDisplay = typeDisplay;
         session.ruleMode = ruleMode;
         session.classCode = settingsValues.classCode || "EC_MX";
+        if (!code && session.createPolicy === "sdxECR" && session.classCode === "EC_NW") {
+            session.organizationValue = "NW";
+        }
         if (code) {
             session.organizationValue = code;
             session.classCode = "EC_" + code;

@@ -39,7 +39,8 @@ payload의 policy를 대신 변경하지 않습니다.
    객체의 `sdxECOrganization`을 조회합니다. 유효한 사업부를 확인한 뒤 한국 날짜를 한 번 확정합니다.
 4. temp query bus로 해당 접두어·사업부·날짜의 기존 name들을 조회하고 최대 순번 + 1을 계산합니다.
 5. `DomainObject.newInstance(context, objectId)`로 객체를 얻고 `setName(context, candidate)`로 이름을 변경합니다.
-   실행 컨텍스트는 변경하지 않으며, 이 API도 changename 권한 검사를 받습니다.
+   번호 최대값 조회와 충돌 확인에만 `ContextUtil.pushContext`를 사용합니다.
+   조회가 끝나면 실행 컨텍스트를 복원하므로 이름 변경에는 기존 changename 권한이 적용됩니다.
 6. 변경 실패 시 트랜잭션이 update 상태인지, 자기 이름이 원래대로인지,
    동일 type/name/revision을 가진 다른 객체가 실제 조회되는지 확인합니다.
    세 조건을 모두 만족할 때만 최대번호를 다시 조회하고 다음 후보로 재시도합니다(최대 100회).
@@ -76,7 +77,7 @@ payload의 policy를 대신 변경하지 않습니다.
   승자 객체를 재조회할 수 있을 때만 JPO 내부에서 자동 재시도할 수 있습니다.
 - DB가 전체 트랜잭션을 중단하거나 오류를 commit까지 미루거나 경쟁 객체가 조회되지 않으면
   이 JPO는 실패를 전달합니다. Create Action 안에서 새 트랜잭션을 만들어 우회하지 않습니다.
-- 조회 권한으로 일부 번호가 숨겨질 수 있습니다. 전체 번호 조회 권한이 있어야 최대값을 정확히 구합니다.
+- 여러 협업공간의 번호를 읽으려면 설치 서버에서 상승된 조회 컨텍스트가 채번 대상에 접근할 수 있어야 합니다.
 - 마지막 번호 객체가 삭제되면 그 번호가 재사용될 수 있습니다. 별도 영속 이력 없이 삭제된 최대번호까지 복원하지 못합니다.
 - 클라이언트가 이미 올바른 형식의 ECR 이름을 보내면 그대로 보존합니다.
   이 검사는 발급 증명이 아니므로 임의 이름 지정 경로도 통제해야 합니다.
@@ -93,5 +94,8 @@ MX/NW 사업부 변환, 저장 속성이 비어 있을 때 임시 이름을 통�
 
 실제 R2026x 환경에서는 ECR 발의(MX/NW)와 CO를 각각 생성해 트리거 실행 시점의 임시 이름,
 화면·REST 응답·DB의 최종 name, 생성 실패 시 rollback을 확인합니다.
+다른 협업공간에 동일 일자·사업부의 마지막 번호를 만든 뒤, 그 객체를 조회할 수 없는 사용자로 새 객체를
+생성해 다음 번호가 나오는지 확인합니다. NW 발의의 시작 화면 구성이 다르면
+`ENOChgGovernanceUX.js`의 버튼 이벤트와 G0 연결에서 명령 ID가 서비스까지 전달되는지도 확인합니다.
 
 [DS Multi-trigger Events](https://cjlr.srm.covisint.com/enovia/docv6/English/DteCustomizingMap/dte-c-trigger-design-multitrigger.htm) · [DS Business Object Event Macros](https://cjlr.srm.covisint.com/enovia/docv6/English/DteCustomizingMap/dte-r-macro-trigev-busobj.htm)

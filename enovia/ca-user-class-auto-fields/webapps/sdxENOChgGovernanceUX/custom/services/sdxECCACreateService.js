@@ -191,6 +191,9 @@ return {
             if (!createOptions) throw new Error("기존 생성 옵션을 확인해 주세요.");
             var options = Object.assign({}, createOptions);
             options.sdxECCACreateSettings = Object.assign({}, createSettings);
+            var settings = options.sdxECCACreateSettings;
+            if (settings.actionId === "sdxECRCreateMX") settings.organizationCode = "MX";
+            if (settings.actionId === "sdxECRCreateNW") settings.organizationCode = "NW";
             options.options = Object.assign({}, createOptions.options);
             // 자동 분류는 기본 속성 facet과 분류 facet을 함께 사용합니다.
             // 호출부에 탭 옵션이 없으면 OOTB가 listView로 내려가므로 여기서 보장합니다.

@@ -71,7 +71,10 @@ function sdxECCALaunch(options, Launcher, localRequire, command) {
         localRequire(["DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService"], function (entry) {
             try {
                 // 대상 생성창만 전용 상속 엔진으로 실행합니다.
-                entry.launch(options, {organizationCode: command && command.organizationCode});
+                entry.launch(options, {
+                    actionId: command && command.id,
+                    organizationCode: command && command.organizationCode
+                });
             } catch (error) {
                 fail(error);
             }
@@ -274,7 +277,7 @@ if (e && (e.id === "sdxECRCreateMX" || e.id === "sdxECRCreateNW")) {
     var code = e.id === "sdxECRCreateMX" ? "MX" : "NW";
     var commands = i.sdxECRCreateCommands || (i.sdxECRCreateCommands = {});
     if (commands[code] && commands[code].isClickProcessing) return;
-    var command = {organizationCode: code, isClickProcessing: true};
+    var command = {id: e.id, organizationCode: code, isClickProcessing: true};
     commands[code] = command;
     try {
         M.launchCreateChangeActionDialog(command);

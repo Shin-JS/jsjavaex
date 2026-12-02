@@ -33,13 +33,18 @@ function build(engine){
 }
 const mx = entry.launch(caller, {organizationCode:'MX'});
 const nw = entry.launch(caller, {organizationCode:'NW'});
+const nwByButton = entry.launch(caller, {actionId:'sdxECRCreateNW',organizationCode:'MX'});
 const coState=build(co),caState=build(ca);
-for (const [engine, code] of [[nw,'NW'],[mx,'MX'],[nw,'NW']]) {
+for (const [engine, code] of [[nw,'NW'],[mx,'MX'],[nwByButton,'NW'],[nw,'NW']]) {
  const {session}=build(engine);
  assert.equal(session.organizationValue,code);
  assert.equal(session.classCode,'EC_'+code);
  assert.equal(session.createPolicy,'sdxECR');
 }
+values.sdxECCAClassCode='EC_NW';
+assert.equal(build(entry.launch(caller)).session.organizationValue,'NW');
+assert.equal(build(mx).session.organizationValue,'MX');
+delete values.sdxECCAClassCode;
 assert.equal(coState.session.organizationValue,'MX');
 assert.equal(coState.session.createPolicy,'sdxECO');assert.equal(coState.session.attributeControlState,'CREATE');
 assert.equal(coState.data.attributes.publicAttributes[0].value,'ECO');assert.equal(coState.data.basicAttributes.policy,'sdxECO');

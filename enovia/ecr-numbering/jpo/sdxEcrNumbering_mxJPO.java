@@ -1,6 +1,7 @@
 import matrix.db.Context;
 import matrix.db.MQLCommand;
 import com.matrixone.apps.domain.DomainObject;
+import com.matrixone.apps.domain.util.ContextUtil;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -106,9 +107,16 @@ public class sdxEcrNumbering_mxJPO {
         int next = 1;
         Exception lastConflict = null;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
-            String result = MQLCommand.exec(context,
-                    "temp query bus $1 $2 $3 vault $4 select name dump $5",
-                    Arrays.asList("*", prefix + "*", "*", "*", "|"));
+            String result;
+            // Number series span collaborative spaces, including objects hidden from the creator.
+            ContextUtil.pushContext(context);
+            try {
+                result = MQLCommand.exec(context,
+                        "temp query bus $1 $2 $3 vault $4 select name dump $5",
+                        Arrays.asList("*", prefix + "*", "*", "*", "|"));
+            } finally {
+                ContextUtil.popContext(context);
+            }
             if (result == null) throw new IllegalStateException("Missing existing-number query buffer");
             int last = 0;
             for (String row : result.split("\\r?\\n")) {
@@ -162,9 +170,15 @@ public class sdxEcrNumbering_mxJPO {
                     if (actualName == null || !originalName.equals(actualName.trim())) {
                         throw renameFailure;
                     }
-                    String conflicts = MQLCommand.exec(context,
-                            "temp query bus $1 $2 $3 vault $4 select id dump $5",
-                            Arrays.asList(targetType, candidate, revision, "*", "|"));
+                    String conflicts;
+                    ContextUtil.pushContext(context);
+                    try {
+                        conflicts = MQLCommand.exec(context,
+                                "temp query bus $1 $2 $3 vault $4 select id dump $5",
+                                Arrays.asList(targetType, candidate, revision, "*", "|"));
+                    } finally {
+                        ContextUtil.popContext(context);
+                    }
                     if (conflicts == null) throw new IllegalStateException("Missing conflict query buffer");
                     boolean occupied = false;
                     for (String row : conflicts.split("\\r?\\n")) {
