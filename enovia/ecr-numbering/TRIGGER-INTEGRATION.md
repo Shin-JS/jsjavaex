@@ -1,12 +1,30 @@
 # ECR/ECO 채번 트리거 연결
 
-`sdxEcrNumbering.createAction`은 객체에 저장된 `sdxECOrganization`으로 채번합니다.
-사용자 속성은 객체의 Create Action 이후에 저장될 수 있으므로,
-`sdxECChangeAction` 타입의 즉시 실행 `modifyattribute action`에서 호출합니다.
-생성 백엔드가 속성 저장을 직접 담당하면, 같은 update 트랜잭션에서 저장 직후
-`createAction`에 객체 ID 한 개를 전달해 호출하는 방법도 있습니다. 설치 시 한 경로를 선택합니다.
+`sdxEcrNumbering.createAction`은 `sdxECOrganization`으로 채번합니다.
+기존 즉시 실행 Create Action 등록을 유지하려면 생성 어댑터에서 생성 요청의 사업부를 RPE로 전달합니다.
+속성이 저장된 뒤 채번하는 구성에는 아래 Modify Attribute Action 연결을 사용합니다. 설치 시 한 경로를 선택합니다.
 
-## 규칙과 처리
+## 기존 Create Action 유지
+
+R2026x GD의 `ENONewChangeActionApplicationAdapter.createBusinessObject(Context, CreateParameters)`에서
+`CreateParameters.create(context)` 호출 한 줄에 다음 변경을 적용합니다. 실제 변수명은 설치본 소스를 따릅니다.
+
+```diff
+- BusinessObject businessObject = createParameters.create(context);
++ BusinessObject businessObject = com.sdx.enovia.ecr.SdxEcrCreateOrganization.create(context, createParameters);
+```
+
+[SdxEcrCreateOrganization.java](src/com/sdx/enovia/ecr/SdxEcrCreateOrganization.java)를 어댑터에서 참조할 수 있도록
+백엔드 빌드에 포함합니다. 기존 예외 처리, 외부 생성 트랜잭션, `IPMLCommandName`의 설정 및 정리는 그대로 둡니다.
+RPE 키 `SDX_EC_CREATE_ORGANIZATION`은 생성 호출 동안만 설정되며, 성공·실패 모두 호출 전 값으로 복원됩니다.
+
+기존 JPO 프로그램명과 `createAction` 메서드명 및 Argument 1 `${OBJECTID}`를 유지하고 Execute Deferred를 끕니다.
+로컬 JPO가 `void` 시그니처를 쓰면 그 시그니처와 기존 `return;`을 유지한 채 사업부 조회 변경만 적용할 수 있습니다.
+로컬 검증 시 NW 발의에서 `CreateParameters`의 값과 JPO의 RPE 조회값이 모두 `NW`인지,
+생성 응답과 DB의 최종 name이 모두 `ECR-N…`인지 확인합니다.
+SDK 대역 검사는 두 호출에 같은 Context를 사용하므로 실제 `emxTriggerManager` 경계의 RPE 전달은 로컬 서버에서 확인해야 합니다.
+
+## 채번 규칙과 처리
 
 정확한 타입 sdxECChangeAction에 적용하며 다른 타입은 건너뜁니다.
 생성된 객체의 policy가 sdxECR이면 ECR-, sdxECO이면 ECO-를 사용합니다.
@@ -16,10 +34,11 @@ payload의 policy를 대신 변경하지 않습니다.
 번호는 policy에 따른 ECR- 또는 ECO- + 사업부(W=MX, N=NW, V=VD, A=DA, H=HME) + 한국 날짜 yyMMdd + 4자리 순번입니다.
 접두어·사업부·날짜별로 각각 0001부터 시작하며, 9999 다음 A001, A999 다음 B001, 마지막 Z999입니다.
 
-1. 즉시 실행 modifyattribute action에서 OBJECTID와 ATTRNAME을 받습니다. 다른 속성의 수정은 건너뜁니다.
+1. 즉시 실행 Create Action에서 OBJECTID 한 개를 받습니다. Modify Attribute Action에서는 ATTRNAME도 받고 다른 속성의 수정은 건너뜁니다.
 2. type과 policy를 검사한 뒤 name을 읽고 이미 해당 policy와 맞는 유효한 번호면 반환합니다.
    ECR/ECO 접두어가 policy와 다르거나 번호가 잘못되었으면 오류로 처리합니다.
-3. 객체의 `sdxECOrganization`으로 사업부를 결정하고 한국 날짜를 한 번 확정합니다. 값이 비어 있거나 허용 범위 밖이면 오류를 반환합니다.
+3. Create Action은 RPE에 전달된 사업부를 우선 사용합니다. 전달된 값이 없거나 Modify Attribute Action이면
+   객체의 `sdxECOrganization`을 조회합니다. 유효한 사업부를 확인한 뒤 한국 날짜를 한 번 확정합니다.
 4. temp query bus로 해당 접두어·사업부·날짜의 기존 name들을 조회하고 최대 순번 + 1을 계산합니다.
 5. `DomainObject.newInstance(context, objectId)`로 객체를 얻고 `setName(context, candidate)`로 이름을 변경합니다.
    실행 컨텍스트는 변경하지 않으며, 이 API도 changename 권한 검사를 받습니다.
@@ -32,7 +51,7 @@ payload의 policy를 대신 변경하지 않습니다.
 조회 실패·권한 오류를 0001로 취급하지 않으며, 확인 불가능한 충돌이나 중단된 트랜잭션은 원래 예외를 전달합니다.
 서로 다른 생성 객체를 lockForUpdate하거나 JVM synchronized를 쓰는 것으로 서버 간 채번을 직렬화했다고 주장하지 않습니다.
 
-## 배포 순서
+## Modify Attribute Action 연결
 
 1. 현재 타입과 부모 타입의 `create action`, `modifyattribute action` 프로그램과 전체 Input을 확인하고 보관합니다.
 2. `jpo/sdxEcrNumbering_mxJPO.java`를 기존 프로그램 이름 `sdxEcrNumbering`으로 등록하고 컴파일합니다.

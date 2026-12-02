@@ -1,8 +1,9 @@
-# ECR/ECO No: 사업부 속성 저장 후 채번
+# ECR/ECO No: 생성 요청의 사업부로 채번
 
 2026-10-22: 현재 구현은 **createAction 단일 메서드에서 최대번호 조회 후 rename 충돌 시 재시도**하는 방식입니다.
-[jpo/sdxEcrNumbering_mxJPO.java](jpo/sdxEcrNumbering_mxJPO.java)에 채번 로직을 모두 넣었습니다. `args[0]`의 객체 ID로 저장된 `sdxECOrganization`을 조회합니다.
-타입의 `modifyattribute action`에서는 `args[1]`에 수정한 속성명을 전달합니다.
+[jpo/sdxEcrNumbering_mxJPO.java](jpo/sdxEcrNumbering_mxJPO.java)는 기존 Create Action에서 객체 ID 한 개를 받습니다.
+생성 어댑터가 RPE에 전달한 `sdxECOrganization`을 먼저 읽고, 전달된 값이 없으면 객체 ID로 저장된 속성을 조회합니다.
+속성 저장 후 채번하는 구성은 타입의 `modifyattribute action`에서 `args[1]`에 수정한 속성명을 전달합니다.
 
 2026-11-13: 채번 대상은 정확한 `sdxECChangeAction` 타입이며 생성된 객체의 policy로 구분합니다.
 

@@ -1,6 +1,10 @@
 import matrix.db.Context;
 import matrix.db.MQLCommand;
+import matrix.db.Attribute;
+import matrix.db.CreateParameters;
 import com.matrixone.apps.domain.DomainObject;
+import com.matrixone.apps.domain.util.PropertyUtil;
+import com.sdx.enovia.ecr.SdxEcrCreateOrganization;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -73,6 +77,45 @@ public class JpoOnlyNumberingTest {
         try { f.run(); } catch (Exception expected) { return; }
         throw new AssertionError("Expected failure");
     }
+
+    static void checkCreateActionOrganization() throws Exception {
+        String key = "SDX_EC_CREATE_ORGANIZATION";
+        Fixture f = fixture("sdxECR");
+        f.divisionCode = "N"; // The stored value is still the fixture's default MX.
+        CreateParameters parameters = new CreateParameters().setType(f.type);
+        parameters.getAttributeList().add(new Attribute("sdxECOrganization", " NW "));
+        parameters.createHandler = context -> {
+            check("NW".equals(PropertyUtil.getGlobalRPEValue(context, key)));
+            f.run(); // Simulates the immediate Create Action inside create().
+            return null;
+        };
+        SdxEcrCreateOrganization.create(f.context, parameters);
+        check(f.name.equals(f.prefix() + "0001"));
+        check(PropertyUtil.getGlobalRPEValue(f.context, key) == null);
+
+        Exception creationFailure = new Exception("create failed");
+        PropertyUtil.setGlobalRPEValue(f.context, key, "previous");
+        parameters.createHandler = context -> { throw creationFailure; };
+        try {
+            SdxEcrCreateOrganization.create(f.context, parameters);
+            throw new AssertionError("Expected creation failure");
+        } catch (Exception expected) {
+            check(expected == creationFailure);
+        }
+        check("previous".equals(PropertyUtil.getGlobalRPEValue(f.context, key)));
+        parameters.getAttributeList().clear();
+        parameters.createHandler = context -> {
+            check(PropertyUtil.getGlobalRPEValue(context, key) == null);
+            return null;
+        };
+        SdxEcrCreateOrganization.create(f.context, parameters);
+        check("previous".equals(PropertyUtil.getGlobalRPEValue(f.context, key)));
+
+        f.name = "temporary";
+        f.divisionCode = "W";
+        f.run("own-id", "sdxECOrganization");
+        check(f.name.equals(f.prefix() + "0001"));
+    }
     public static void main(String[] args) throws Exception {
         for (String policy : new String[]{"sdxECR", "sdxECO"}) {
             String kind = policy.substring(3), prefix = kind + "-W" + DAY;
@@ -121,6 +164,7 @@ public class JpoOnlyNumberingTest {
         f = new Fixture(); f.policy = "Change Action"; fails(f);
         f = new Fixture(); f.organization = null;
         f.run("own-id", "sdxECReason"); check(f.renames == 0);
+        checkCreateActionOrganization();
         check(sdxEcrNumbering_mxJPO.class.getDeclaredMethods().length == 1);
         System.out.println("ECR/ECO JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
     }

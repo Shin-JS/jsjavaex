@@ -1,6 +1,7 @@
 import matrix.db.Context;
 import matrix.db.MQLCommand;
 import com.matrixone.apps.domain.DomainObject;
+import com.matrixone.apps.domain.util.PropertyUtil;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -9,7 +10,7 @@ import java.time.format.ResolverStyle;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Number the object after sdxECOrganization is saved in the update transaction. */
+/** Number the object in the caller's update transaction. */
 public class sdxEcrNumbering_mxJPO {
     public sdxEcrNumbering_mxJPO(Context context, String[] args) { }
 
@@ -77,8 +78,13 @@ public class sdxEcrNumbering_mxJPO {
         if (revision == null) throw new IllegalStateException("Missing revision result buffer");
         revision = revision.trim(); // An empty revision is valid.
 
-        String division = MQLCommand.exec(context, "print bus $1 select $2 dump",
-                Arrays.asList(objectId, "attribute[" + organizationAttribute + "]"));
+        // The create adapter supplies the pending value before the kernel applies the attributes.
+        String division = args.length == 1
+                ? PropertyUtil.getGlobalRPEValue(context, "SDX_EC_CREATE_ORGANIZATION") : null;
+        if (division == null || division.trim().isEmpty()) {
+            division = MQLCommand.exec(context, "print bus $1 select $2 dump",
+                    Arrays.asList(objectId, "attribute[" + organizationAttribute + "]"));
+        }
         if (division == null || division.trim().isEmpty() || "-".equals(division.trim())) {
             throw new IllegalStateException("Missing sdxECOrganization for " + objectId);
         }
