@@ -45,7 +45,23 @@ const Parent=factory('facets/Properties/EditPropController',{
  },
  'i18n!DS/EditPropWidget/assets/nls/langEditProp':nls
 });
-const modelLookups=[], modelChoosers=[];
+const modelLookups=[], modelChoosers=[], autocompletes=[];
+class SearchTree {
+ constructor(){this.roots=[];}
+ addRoot(node){this.roots.push(node);}
+}
+class SearchNode {
+ constructor(options){this.options=options;}
+}
+class AutoComplete {
+ constructor(options){this.options=options;this.content=element('input');this.events=new Map();autocompletes.push(this);}
+ inject(host){host.appendChild(this.content);}
+ getContent(){return this.content;}
+ addEventListener(name,callback){this.events.set(name,callback);}
+ get selectedItems(){return this.selected;}
+ set selectedItems(node){this.selected=node;this.content.value=node?.options.label||'';this.events.get('change')?.();}
+ destroy(){this.destroyed=true;}
+}
 const SearchUtil={
  initialize(){this.socket={};},
  launchSearch(options){modelChoosers.push(options);},
@@ -53,6 +69,7 @@ const SearchUtil={
 };
 const modelService={
  normalize:object=>object,
+ search:scope=>Promise.resolve([{id:'AUTO-ID',type:'sdxMTopAssy',name:scope.query,title:'자동완성 후보'}]),
  readAttributes:scope=>new Promise(resolve=>modelLookups.push({scope,resolve}))
 };
 let read, requests=[], saved=0, destroyed=0;
@@ -61,7 +78,9 @@ let Custom;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService.js'),'utf8'),{
  define(id,deps,fn){Custom=fn((ids,done)=>{
   if(ids[0].endsWith('/ENOXSearchUIController'))done();
-  else if(ids[0].endsWith('/ObjectOpenSearchUtil'))done(SearchUtil,modelService);
+  else if(ids[0].endsWith('/ObjectOpenSearchUtil'))done(SearchUtil);
+  else if(ids[0].endsWith('/sdxECCAModelSearchService'))done(modelService);
+  else if(ids[0].endsWith('/AutoComplete'))done(AutoComplete,SearchTree,SearchNode);
   else if(ids[0].endsWith('/sdxECCADataService'))done({});
   else done({read:r=>{requests.push(r.state);return read(r);}});
  },Parent);}, console
@@ -82,9 +101,11 @@ function element(tag){
  const listeners=new Map();
  return {tag,style:{},children:[],parentNode:null,readOnly:false,ownerDocument:{createElement:element},
   setAttribute(){},addEventListener(name,fn){listeners.set(name,fn);},removeEventListener(name){listeners.delete(name);},
-  click(){listeners.get('click')?.();},
+  click(){listeners.get('click')?.();},fire(name,event){listeners.get(name)?.(event);},
   appendChild(child){this.children.push(child);child.parentNode=this;},
+  insertBefore(child,anchor){this.children.splice(this.children.indexOf(anchor),0,child);child.parentNode=this;},
   removeChild(child){this.children.splice(this.children.indexOf(child),1);child.parentNode=null;},
+  querySelector(){return null;},contains(child){return this.children.includes(child);},
   querySelectorAll(){return this.children.filter(child=>child.tag==='input');}
  };
 }
@@ -239,7 +260,7 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(target.children.length,1,'조회 모드에는 버튼이 없음');
  searchController.editPropertiesUI._sharedOptions={editMode:true};
  searchController.editPropertiesUI._switchEditionMode();
- const [,button]=target.children;
+ const button=target.children.find(child=>child.tag==='button');
  assert.equal(button.className,'sdxEccaDetailModelSearch');
  assert.equal(target.children[0].readOnly,true);
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'CURRENT');
@@ -252,12 +273,27 @@ async function flush(){await new Promise(setImmediate);}
  modelLookups[0].resolve({name:'SELECTED'});await flush();
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED',searchController.notifs.join(' | '));
  assert.equal(find(searchController,'sdxECModel').hasChanged(),true,'네이티브 변경 모델에 반영');
+ const auto=autocompletes[0], autoInput=auto.getContent();
+ assert.equal(auto.options.allowFreeInputFlag,false);
+ assert.equal((await auto.options.elementsTree('ab')).roots.length,0);
+ autoInput.value='MODEL';autoInput.fire('input',{target:autoInput});
+ assert.equal(autoInput.value,'MODEL','자동완성 검색어는 타이핑 중에 유지');
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED');
+ auto.selectedItems=new SearchNode({label:'free form'});
+ assert.equal(modelLookups.length,1,'검색에서 확정하지 않은 값은 무시');
+ const candidates=await auto.options.elementsTree('MODEL');
+ auto.selectedItems=candidates.roots[0];await flush();
+ assert.equal(modelLookups[1].scope.id,'AUTO-ID');
+ modelLookups[1].resolve({name:'AUTOCOMPLETE'});await flush();
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
+ assert.equal(auto.selectedItems.options.label,'AUTOCOMPLETE');
  button.click();await flush();modelChoosers[1].in_apps_callback([{type:'sdxMTopAssy',id:'LATE'}]);
  searchController.editPropertiesUI._sharedOptions.editMode=false;
  searchController.editPropertiesUI._switchEditionMode();
- modelLookups[1].resolve({name:'LATE'});await flush();
- assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED');
+ modelLookups[2].resolve({name:'LATE'});await flush();
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
  assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
+ assert.equal(auto.destroyed,true);
  const readOnlySearch=controller();
  searchRules.set('sdxECModel',{read:true,edit:false,order:1});
  await load(readOnlySearch,searchRow);readOnlySearch.editPropertiesUI._switchEditionMode();

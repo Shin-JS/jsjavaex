@@ -9,6 +9,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
 ], function (require, EditPropController) {
     "use strict";
 
+    var MODEL_TYPE = "sdxMTopAssy";
+
     function editable(ui) {
         var editMode = ui._sharedOptions ? ui._sharedOptions.editMode : ui.editMode;
         return editMode === true && !ui.isReadonly();
@@ -36,14 +38,18 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         search.dispose();
     }
 
-    function loadModelSearch() {
+    function loadModelService() {
         return new Promise(function (resolve, reject) {
-            require(["DS/ENOXSearchUIController/ENOXSearchUIController",
-                "DS/sdxENOChgGovernanceUX/custom/services/sdxECCADataService"], function () {
-                require(["DS/ENOXSearchUIController/ObjectOpenSearchUtil",
-                    "DS/sdxECCAAutoClass/sdxECCAModelSearchService"], function (chooser, service) {
-                    resolve({chooser: chooser, service: service});
-                }, reject);
+            require(["DS/sdxENOChgGovernanceUX/custom/services/sdxECCADataService"], function () {
+                require(["DS/sdxECCAAutoClass/sdxECCAModelSearchService"], resolve, reject);
+            }, reject);
+        });
+    }
+
+    function loadModelChooser() {
+        return new Promise(function (resolve, reject) {
+            require(["DS/ENOXSearchUIController/ENOXSearchUIController"], function () {
+                require(["DS/ENOXSearchUIController/ObjectOpenSearchUtil"], resolve, reject);
             }, reject);
         });
     }
@@ -257,7 +263,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var button = target.ownerDocument.createElement("button");
             var icon = target.ownerDocument.createElement("span");
             var inputs = new Map(), originalDisplay = target.style.display;
-            var chooser, observer, request = 0;
+            var chooser, observer, auto, host, native, nativeDisplay, request = 0, queryRevision = 0;
+            var candidates = new Map(), synchronizing = false;
             button.type = "button";
             button.className = "sdxEccaDetailModelSearch";
             button.title = "대표모델 검색";
@@ -270,6 +277,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
 
             function lockInputs() {
                 Array.prototype.forEach.call(target.querySelectorAll("input, textarea"), function (input) {
+                    if (host && host.contains(input)) return;
                     if (!inputs.has(input)) inputs.set(input, input.readOnly);
                     input.readOnly = true;
                 });
@@ -285,39 +293,135 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             function fail(error, number) {
                 if (!stale(number)) controller._setError(error && error.message || "대표모델 검색에 실패했습니다.", "error");
             }
-            function accept(objects, service) {
-                if (!objects || objects.length !== 1) return;
-                var selected = service.normalize(objects[0]);
-                if (!selected || selected.type !== "sdxMTopAssy") return;
+            function accept(selected, service, onSelected) {
+                if (!selected || selected.type !== MODEL_TYPE) return;
                 var number = ++request;
                 function expired() { return stale(number); }
                 service.readAttributes({id: selected.id, tenant: tenant,
                     securityContext: context, isCancelled: expired}).then(function (details) {
                     if (expired() || !details || !details.name) return;
                     var field = model.get(line._idAttr);
-                    if (field.get("valueDB") === details.name) return;
-                    manager._modelChangeValue(model, field, details.name, details.name);
-                    ui._ManageValidButton();
+                    if (field.get("valueDB") !== details.name) {
+                        manager._modelChangeValue(model, field, details.name, details.name);
+                        ui._ManageValidButton();
+                    }
+                    if (onSelected) onSelected(selected, details.name);
                 }).catch(function (error) { fail(error, number); });
             }
+            var servicePromise;
+            function modelService() {
+                if (!servicePromise) servicePromise = loadModelService().catch(function (error) {
+                    servicePromise = null;
+                    throw error;
+                });
+                return servicePromise;
+            }
+            var showSelection;
             function open() {
                 if (!current()) return;
                 var number = ++request;
-                loadModelSearch().then(function (modules) {
+                Promise.all([loadModelChooser(), modelService()]).then(function (modules) {
                     if (stale(number)) return;
                     if (!chooser) {
-                        chooser = Object.create(modules.chooser);
+                        chooser = Object.create(modules[0]);
                         chooser.initialize();
                     }
-                    chooser.launchSearch({title: button.title, allowedTypes: "sdxMTopAssy",
+                    var service = modules[1];
+                    chooser.launchSearch({title: button.title, allowedTypes: MODEL_TYPE,
                         criteria: "", multiSel: false, defaultMode: false, default_with_precond: true,
                         in_apps_callback: function (objects) {
-                            if (!stale(number)) accept(objects, modules.service);
+                            if (!stale(number) && objects && objects.length === 1) {
+                                accept(service.normalize(objects[0]), service, showSelection);
+                            }
                         }});
                 }).catch(function (error) { fail(error, number); });
             }
+            function onInput(event) {
+                if (!current() || synchronizing || typeof event.target.value !== "string") return;
+                var text = event.target.value;
+                request++;
+                queryRevision++;
+                candidates.clear();
+                synchronizing = true;
+                try { auto.selectedItems = undefined; }
+                finally { synchronizing = false; }
+                event.target.value = text;
+            }
+            function stopEnter(event) {
+                if (event.key === "Enter" || event.keyCode === 13) event.stopPropagation();
+            }
+            function installAutocomplete() {
+                require(["DS/WUXAutoComplete/AutoComplete", "DS/TreeModel/TreeDocument", "DS/TreeModel/TreeNodeModel"],
+                    function (AutoComplete, Tree, Node) {
+                        if (!current()) return;
+                        function nodeFor(record, label) {
+                            return new Node({label: label, value: record.id, name: record.name,
+                                searchText: label + " " + record.name, grid: {name: record.name}});
+                        }
+                        function query(text) {
+                            var tree = new Tree(), revision = ++queryRevision;
+                            candidates.clear();
+                            function expired() { return revision !== queryRevision || !current(); }
+                            if (expired() || typeof text !== "string" || text.trim().length < 3) return Promise.resolve(tree);
+                            return modelService().then(function (service) {
+                                if (expired()) return null;
+                                return service.search({query: text, tenant: tenant, securityContext: context, isCancelled: expired});
+                            }).then(function (records) {
+                                if (expired() || !records) return tree;
+                                records.forEach(function (record) {
+                                    if (record.type !== MODEL_TYPE) return;
+                                    var node = nodeFor(record, record.title || record.name);
+                                    candidates.set(node, record);
+                                    tree.addRoot(node);
+                                });
+                                return tree;
+                            }).catch(function (error) {
+                                if (!expired()) controller._setError(error.message || "대표모델 검색에 실패했습니다.", "error");
+                                return tree;
+                            });
+                        }
+
+                        host = target.ownerDocument.createElement("div");
+                        host.style.flex = "1";
+                        host.style.minWidth = "0";
+                        target.insertBefore(host, button);
+                        auto = new AutoComplete({multiSearchMode: false, allowFreeInputFlag: false,
+                            allowResetToUndefinedByUIFlag: true, keepSearchResultsFlag: false,
+                            minLengthBeforeSearch: 3, typeDelayBeforeSearch: 300,
+                            placeholder: model.get(line._idAttr).get("value") || "대표모델 검색",
+                            elementsTree: query, defaultFilterOptions: {property: "searchText", type: "contains"}});
+                        auto.inject(host);
+                        native = target.querySelector(".formTweakerContainer");
+                        if (native) { nativeDisplay = native.style.display; native.style.display = "none"; }
+                        showSelection = function (record, name) {
+                            synchronizing = true;
+                            try { auto.selectedItems = nodeFor(record, name); }
+                            finally { synchronizing = false; }
+                        };
+                        auto.addEventListener("change", function () {
+                            if (!current() || synchronizing) return;
+                            var node = auto.selectedItems;
+                            if (Array.isArray(node)) node = node.length === 1 ? node[0] : null;
+                            var record = candidates.get(node);
+                            if (!record) return;
+                            var number = ++request;
+                            modelService().then(function (service) {
+                                if (!stale(number)) accept(record, service, showSelection);
+                            }).catch(function (error) { fail(error, number); });
+                        });
+                        var content = auto.getContent();
+                        content.addEventListener("input", onInput, true);
+                        content.addEventListener("keydown", stopEnter, true);
+                        content.addEventListener("keyup", stopEnter, true);
+                    }, function () {
+                        if (current()) controller._setError("대표모델 자동완성을 불러오지 못했습니다.", "error");
+                    });
+            }
             state = this._sdxModelSearch = {target: target, model: model, context: context, dispose: function () {
                 if (observer) observer.disconnect();
+                if (auto) auto.destroy();
+                if (host && host.parentNode === target) target.removeChild(host);
+                if (native) native.style.display = nativeDisplay;
                 button.removeEventListener("click", open);
                 if (button.parentNode === target) target.removeChild(button);
                 inputs.forEach(function (previous, input) { input.readOnly = previous; });
@@ -330,6 +434,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 observer.observe(target, {childList: true, subtree: true});
             }
             button.addEventListener("click", open);
+            installAutocomplete();
         },
 
         _applyMandatory: function () {
