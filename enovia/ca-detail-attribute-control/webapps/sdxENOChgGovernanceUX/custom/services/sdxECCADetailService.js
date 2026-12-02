@@ -75,6 +75,24 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         return value(field);
     }
 
+    function needsChangeActionInfo(row, name) {
+        if (value(row[name])) return false;
+        var field = attributes(row).find(function (item) { return item.name === name; });
+        return !!field && !value(field.valueDB);
+    }
+
+    function loadChangeActionInfo(id) {
+        return new Promise(function (resolve, reject) {
+            require(["DS/ENOChgServices/scripts/services/ChgDataService"], resolve, reject);
+        }).then(function (service) {
+            return service.getChangeActionInfo(id);
+        }).then(function (response) {
+            var info = response && Array.isArray(response.data) && response.data[0];
+            if (!info || !value(info.type)) throw new Error("CA의 실제 타입을 확인하지 못했습니다.");
+            return info;
+        });
+    }
+
     // OOTB fillFromServer의 읽기 전용 해석을 유지합니다. 생략된 권한도 임의로 풀지 않습니다.
     function readonly(field) {
         return !(field.readOnly === false || field.readOnly === "No" ||
@@ -165,10 +183,12 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var model = this.getModel();
             if (row && model && !model.isMergedModel() && this._getID(row) &&
                     this._getID(row) !== model.get("objectId")) return;
+            var type = row && property(row, "type");
+            var resolveType = row && needsChangeActionInfo(row, "type");
             // 상위 ChangeAction/isKindOfType이 아니라 실제 DB 타입이 대상일 때만 적용합니다.
             if (this.options.sdxEccaDetail !== true || !row || response.success === false ||
                     response.transactionid || row.ids || !Array.isArray(types) ||
-                    types.indexOf(property(row, "type")) < 0 || !model || model.isMergedModel()) {
+                    (types.indexOf(type) < 0 && !resolveType) || !model || model.isMergedModel()) {
                 this._sdxRules = null;
                 this._sdxPending = false;
                 removeModelSearch(this);
@@ -180,10 +200,11 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var tenant = model.getTenant();
             // ECR_CREATE도 실제 Policy 상태입니다. 상태가 없다고 초기 단계로 가정하지 않습니다.
             var state = property(row, "current");
+            var resolveInfo = resolveType || needsChangeActionInfo(row, "current");
             function cancelled() {
                 var current = self.getModel();
                 return self._sdxDisposed || revision !== self._sdxRevision ||
-                    !current || current.get("objectId") !== id || current.getTenant() !== tenant ||
+                    current !== model || current.get("objectId") !== id || current.getTenant() !== tenant ||
                     self._securityContext() !== context;
             }
             this._sdxPending = true;
@@ -194,6 +215,16 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             this.switchSaveButton(false);
             this.showLoader();
             return Promise.resolve().then(function () {
+                if (cancelled() || !resolveInfo) return null;
+                return loadChangeActionInfo(id);
+            }).then(function (info) {
+                if (cancelled()) return null;
+                if (info && types.indexOf(value(info.type)) < 0) {
+                    self._sdxPending = false;
+                    parent.call(self, response, options);
+                    return null;
+                }
+                if (info) state = value(info.current);
                 if (!state || state !== state.trim()) throw new Error("CA의 현재 Policy 상태를 확인하지 못했습니다.");
                 return readRules({
                     state: state, securityContext: context, tenant: tenant,

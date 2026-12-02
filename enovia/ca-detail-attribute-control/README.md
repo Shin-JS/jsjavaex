@@ -43,7 +43,7 @@ OOTB 변경은 `ENOChgGovernanceUX.js` 안 D0의 한 생성자에 한정됩니�
 
 `ECR_CREATE`는 `sdxECChangeAction` 타입 객체의 Policy에 정의된 실제 상태명입니다.
 다른 단계도 같은 방식으로 객체의 실제 현재 상태명으로 조회합니다. 화면 구분용 상수로 고정하지 않습니다.
-상태 추출은 조회 응답의 `current` 또는 속성 목록의 `current.valueDB`를 확인합니다.
+타입과 상태는 조회 응답의 직접 값 또는 속성 목록의 `valueDB`를 사용합니다. 속성 목록에 표시값만 있으면 `ChgDataService.getChangeActionInfo`로 실제 타입과 상태를 확인합니다.
 상태가 없으면 오류를 표시하고 편집/저장을 차단합니다. 임의로 ECR_CREATE/CREATE로 가정하지 않습니다.
 
 | 첫 조회 | 결과 | 처리 |

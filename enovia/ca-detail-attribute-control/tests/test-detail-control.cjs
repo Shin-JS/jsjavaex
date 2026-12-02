@@ -72,6 +72,7 @@ const modelService={
  search:scope=>Promise.resolve([{id:'AUTO-ID',type:'sdxMTopAssy',name:scope.query,title:'자동완성 후보'}]),
  readAttributes:scope=>new Promise(resolve=>modelLookups.push({scope,resolve}))
 };
+let changeActionInfo = () => Promise.resolve({data:[{type:'sdxECChangeAction',current:'ECR_CREATE',policy:'sdxECR'}]});
 let read, requests=[], saved=0, destroyed=0;
 // 실제 OOTB onSave에서 검증 후 commit에 도달하는지 검사합니다.
 let Custom;
@@ -81,6 +82,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGove
   else if(ids[0].endsWith('/ObjectOpenSearchUtil'))done(SearchUtil);
   else if(ids[0].endsWith('/sdxECCAModelSearchService'))done(modelService);
   else if(ids[0].endsWith('/AutoComplete'))done(AutoComplete,SearchTree,SearchNode);
+  else if(ids[0].endsWith('/ChgDataService'))done({getChangeActionInfo:changeActionInfo});
   else if(ids[0].endsWith('/sdxECCADataService'))done({});
   else done({read:r=>{requests.push(r.state);return read(r);}});
  },Parent);}, console
@@ -243,6 +245,19 @@ async function flush(){await new Promise(setImmediate);}
  const stateField=row();delete stateField.results[0].current;
  stateField.results[0].basicData.push({name:'current',value:'작성',valueDB:'ECR_CREATE',type:'string',readOnly:true});
  await load(controller(),stateField);assert.deepEqual(requests,['ECR_CREATE'],'NLS 표시값이 아닌 DB 상태명 사용');
+ requests=[];
+ const localized=row();delete localized.results[0].type;delete localized.results[0].current;
+ localized.results[0].basicData.push({name:'type',value:['EC']},{name:'current',value:['작성']});
+ await load(controller(),localized);
+ assert.deepEqual(requests,['ECR_CREATE'],'표시값만 있으면 CA 객체에서 실제 타입·상태를 조회');
+ requests=[];
+ const resolveDefault=changeActionInfo;
+ changeActionInfo=()=>Promise.resolve({data:[{type:'Change Action',current:'Prepare'}]});
+ const unrelated=controller();
+ await load(unrelated,localized);
+ assert.deepEqual(requests,[],'실제 타입이 다르면 제어 bus를 조회하지 않음');
+ assert.equal(unrelated._sdxPending,false);
+ changeActionInfo=resolveDefault;
  const locked=controller(),lockedResponse=row();lockedResponse.results[0].modifyAccess=false;
  await load(locked,lockedResponse);locked.editPropertiesUI._switchEditionMode();
  assert.equal(locked.editPropertiesUI.isReadonly(),true);assert.equal(find(locked,'Both').mandatory,false);
