@@ -38,6 +38,15 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         search.dispose();
     }
 
+    function refreshModelSearch(controller) {
+        try {
+            controller._refreshModelSearch();
+        } catch (error) {
+            removeModelSearch(controller);
+            console.error("[sdxECCA] 상세 대표모델 검색을 연결하지 못했습니다.", error);
+        }
+    }
+
     function loadModelService() {
         return new Promise(function (resolve, reject) {
             require(["DS/sdxENOChgGovernanceUX/custom/services/sdxECCADataService"], function () {
@@ -68,17 +77,15 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         }, []);
     }
 
-    function property(row, name) {
-        var direct = value(row[name]);
-        if (direct) return direct;
-        var field = attributes(row).find(function (item) { return item.name === name; });
-        return value(field);
+    function propertyField(row, name) {
+        return attributes(row).find(function (item) { return item && item.name === name; });
     }
 
-    function needsChangeActionInfo(row, name) {
-        if (value(row[name])) return false;
-        var field = attributes(row).find(function (item) { return item.name === name; });
-        return !!field && !value(field.valueDB);
+    function databaseProperty(row, name) {
+        var direct = row[name];
+        var field = propertyField(row, name);
+        var raw = direct && typeof direct === "object" && !Array.isArray(direct) ? direct.valueDB : direct;
+        return value(raw) || value(field && field.valueDB);
     }
 
     function loadChangeActionInfo(id) {
@@ -88,7 +95,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             return service.getChangeActionInfo(id);
         }).then(function (response) {
             var info = response && Array.isArray(response.data) && response.data[0];
-            if (!info || !value(info.type)) throw new Error("CA의 실제 타입을 확인하지 못했습니다.");
+            if (!info) throw new Error("CA의 타입·상태·정책 조회 응답을 확인해 주세요.");
             return info;
         });
     }
@@ -183,8 +190,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var model = this.getModel();
             if (row && model && !model.isMergedModel() && this._getID(row) &&
                     this._getID(row) !== model.get("objectId")) return;
-            var type = row && property(row, "type");
-            var resolveType = row && needsChangeActionInfo(row, "type");
+            var type = row && databaseProperty(row, "type");
+            var resolveType = row && !type && !!(row.type || propertyField(row, "type"));
             // 상위 ChangeAction/isKindOfType이 아니라 실제 DB 타입이 대상일 때만 적용합니다.
             if (this.options.sdxEccaDetail !== true || !row || response.success === false ||
                     response.transactionid || row.ids || !Array.isArray(types) ||
@@ -199,8 +206,10 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var revision = this._sdxRevision, context = this._securityContext();
             var tenant = model.getTenant();
             // ECR_CREATE도 실제 Policy 상태입니다. 상태가 없다고 초기 단계로 가정하지 않습니다.
-            var state = property(row, "current");
-            var resolveInfo = resolveType || needsChangeActionInfo(row, "current");
+            var state = databaseProperty(row, "current");
+            var policy = databaseProperty(row, "policy");
+            var organization = value(row.sdxECOrganization) || value(propertyField(row, "sdxECOrganization"));
+            var resolveInfo = resolveType || !state || !policy;
             function cancelled() {
                 var current = self.getModel();
                 return self._sdxDisposed || revision !== self._sdxRevision ||
@@ -216,18 +225,28 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             this.showLoader();
             return Promise.resolve().then(function () {
                 if (cancelled() || !resolveInfo) return null;
-                return loadChangeActionInfo(id);
+                return loadChangeActionInfo(id).catch(function (error) {
+                    // A known type and state still suffice for the legacy query.
+                    if (!resolveType && state) return null;
+                    throw error;
+                });
             }).then(function (info) {
                 if (cancelled()) return null;
-                if (info && types.indexOf(value(info.type)) < 0) {
+                if (resolveType) type = value(info && info.type);
+                if (!type) throw new Error("CA의 실제 타입을 확인하지 못했습니다.");
+                if (types.indexOf(type) < 0) {
                     self._sdxPending = false;
                     parent.call(self, response, options);
                     return null;
                 }
-                if (info) state = value(info.current);
+                state = state || value(info && info.current);
+                policy = policy || value(info && info.policy);
+                organization = organization || value(info && info.sdxECOrganization);
                 if (!state || state !== state.trim()) throw new Error("CA의 현재 Policy 상태를 확인하지 못했습니다.");
                 return readRules({
                     state: state, securityContext: context, tenant: tenant,
+                    policy: policy || undefined,
+                    organizationCode: organization === "MX" || organization === "NW" ? organization : undefined,
                     url: self.options.sdxEccaDetailControlUrl,
                     isCancelled: cancelled
                 });
@@ -241,7 +260,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 self._sdxPending = false;
                 // 기존 모델 구성·권한 계산·화면 구성으로 돌아갑니다.
                 parent.call(self, controlledResponse(response, result.rules), options);
-                self._refreshModelSearch();
+                refreshModelSearch(self);
             }).catch(function (error) {
                 if (cancelled()) return;
                 self._sdxRules = null;
@@ -263,14 +282,14 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 self._applyMandatory();
                 var result = update.apply(this, arguments);
                 self._drawMandatory();
-                self._refreshModelSearch();
+                refreshModelSearch(self);
                 return result;
             };
             ui._switchEditionMode = function () {
                 var result = mode.apply(this, arguments);
                 self._applyMandatory();
                 self._drawMandatory();
-                self._refreshModelSearch();
+                refreshModelSearch(self);
                 return result;
             };
             this._sdxRestoreUI = function () {

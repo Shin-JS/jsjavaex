@@ -73,9 +73,10 @@ const modelService={
  readAttributes:scope=>new Promise(resolve=>modelLookups.push({scope,resolve}))
 };
 let changeActionInfo = () => Promise.resolve({data:[{type:'sdxECChangeAction',current:'ECR_CREATE',policy:'sdxECR'}]});
-let read, requests=[], saved=0, destroyed=0;
+let read, requests=[], requestScopes=[], saved=0, destroyed=0;
 // 실제 OOTB onSave에서 검증 후 commit에 도달하는지 검사합니다.
 let Custom;
+const searchRenderErrors=[];
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService.js'),'utf8'),{
  define(id,deps,fn){Custom=fn((ids,done)=>{
   if(ids[0].endsWith('/ENOXSearchUIController'))done();
@@ -84,8 +85,8 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGove
   else if(ids[0].endsWith('/AutoComplete'))done(AutoComplete,SearchTree,SearchNode);
   else if(ids[0].endsWith('/ChgDataService'))done({getChangeActionInfo:changeActionInfo});
   else if(ids[0].endsWith('/sdxECCADataService'))done({});
-  else done({read:r=>{requests.push(r.state);return read(r);}});
- },Parent);}, console
+  else done({read:r=>{requests.push(r.state);requestScopes.push(r);return read(r);}});
+ },Parent);}, console:{...console,error:(...args)=>searchRenderErrors.push(args)}
 });
 function makeModel(id='A'){
  const attrs={objectId:id,tenant:'OnPremise'};let changed={};
@@ -239,9 +240,13 @@ async function flush(){await new Promise(setImmediate);}
  const fallback=controller();await load(fallback);assert.deepEqual(requests,['ECR_CREATE','CREATE']);
  assert.equal(fallback._sdxRuleState,'CREATE');
  requests=[];read=()=>Promise.resolve(rules());
- const noState=row(),unknownState=controller();delete noState.results[0].current;await load(unknownState,noState);
+ const noState=row(),unknownState=controller();delete noState.results[0].current;
+ const originalInfo=changeActionInfo;
+ changeActionInfo=()=>Promise.resolve({data:[{type:'sdxECChangeAction',policy:'sdxECR'}]});
+ await load(unknownState,noState);
  assert.deepEqual(requests,[],'실제 Policy 상태가 없으면 초기 상태로 가정하지 않음');
  assert.equal(unknownState._sdxPending,true);assert.match(unknownState.notifs[0],/Policy/);
+ changeActionInfo=originalInfo;
  const stateField=row();delete stateField.results[0].current;
  stateField.results[0].basicData.push({name:'current',value:'작성',valueDB:'ECR_CREATE',type:'string',readOnly:true});
  await load(controller(),stateField);assert.deepEqual(requests,['ECR_CREATE'],'NLS 표시값이 아닌 DB 상태명 사용');
@@ -258,6 +263,27 @@ async function flush(){await new Promise(setImmediate);}
  assert.deepEqual(requests,[],'실제 타입이 다르면 제어 bus를 조회하지 않음');
  assert.equal(unrelated._sdxPending,false);
  changeActionInfo=resolveDefault;
+ requestScopes=[];
+ changeActionInfo=()=>Promise.resolve({data:[{type:'sdxECChangeAction',policy:'sdxECO'}]});
+ const scoped=row();scoped.results[0].type={value:['EC']};
+ scoped.results[0].data.push({name:'sdxECOrganization',type:'string',value:'NW',valueDB:'NW'});
+ const scopedController=controller();
+ await load(scopedController,scoped);
+ assert.equal(scopedController._sdxPending,false,'타입 조회 결과에 상태가 없어도 기존 실제 상태를 사용');
+ assert.equal(requestScopes.at(-1).state,'ECR_CREATE');
+ assert.equal(requestScopes.at(-1).policy,'sdxECO');
+ assert.equal(requestScopes.at(-1).organizationCode,'NW');
+ changeActionInfo=()=>Promise.reject(Error('metadata failed'));
+ const legacyController=controller();await load(legacyController);
+ assert.equal(legacyController._sdxPending,false,'타입과 상태가 확인된 경우 기존 상태 조회 사용');
+ assert.equal(requestScopes.at(-1).policy,undefined);
+ changeActionInfo=resolveDefault;
+ const failedSearchRender=controller();
+ failedSearchRender._refreshModelSearch=()=>{throw Error('search renderer failed');};
+ await load(failedSearchRender);
+ assert.equal(failedSearchRender._sdxPending,false,'대표모델 UI 오류가 상세 패널을 비우지 않음');
+ assert.equal(find(failedSearchRender,'Both').visible,true);
+ assert.ok(searchRenderErrors.some(args=>args[1].message==='search renderer failed'));
  const locked=controller(),lockedResponse=row();lockedResponse.results[0].modifyAccess=false;
  await load(locked,lockedResponse);locked.editPropertiesUI._switchEditionMode();
  assert.equal(locked.editPropertiesUI.isReadonly(),true);assert.equal(find(locked,'Both').mandatory,false);
