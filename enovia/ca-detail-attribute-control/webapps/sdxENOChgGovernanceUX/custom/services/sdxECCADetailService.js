@@ -12,7 +12,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
     var MODEL_TYPE = "sdxMTopAssy";
 
     function editable(ui) {
-        var editMode = ui._sharedOptions ? ui._sharedOptions.editMode : ui.editMode;
+        var editMode = typeof ui.editMode === "boolean" ? ui.editMode :
+            ui._sharedOptions && ui._sharedOptions.editMode;
         return editMode === true && !ui.isReadonly();
     }
 
@@ -24,7 +25,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         for (var i = 0; i < forms.length; i++) {
             var line = (forms[i].fields || []).find(function (candidate) {
                 var field = candidate._model === model && model.get(candidate._idAttr);
-                return field && field.get("name") === "sdxECModel" &&
+                var name = field && field.get("name");
+                return (name === "sdxECModel" || name === "sdxECModelCCMAttr") &&
                     field.get("visible") !== false && !field.get("readOnly");
             });
             if (line) return line;
@@ -193,15 +195,30 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var type = row && databaseProperty(row, "type");
             var resolveType = row && !type && !!(row.type || propertyField(row, "type"));
             // 상위 ChangeAction/isKindOfType이 아니라 실제 DB 타입이 대상일 때만 적용합니다.
-            if (this.options.sdxEccaDetail !== true || !row || response.success === false ||
+            var enabled = this.options.sdxEccaDetail;
+            if ((enabled !== undefined && enabled !== true) || !row || response.success === false ||
                     response.transactionid || row.ids || !Array.isArray(types) ||
-                    (types.indexOf(type) < 0 && !resolveType) || !model || model.isMergedModel()) {
+                    (types.indexOf(type) < 0 && !resolveType) || (model && model.isMergedModel())) {
                 this._sdxRules = null;
                 this._sdxPending = false;
                 removeModelSearch(this);
                 return parent.apply(this, arguments);
             }
             var id = this._getID(row);
+            if (!model) {
+                // Some first-load responses arrive before OOTB has built the properties model.
+                // Supply identity only until the object's field rules are available.
+                this._sdxPending = true;
+                this._sdxRules = null;
+                var initial = controlledResponse(response, new Map());
+                initial.results[0].modifyAccess = false;
+                var nativeResult = parent.call(this, initial, options);
+                model = this.getModel();
+                if (!model || model.isMergedModel() || model.get("objectId") !== id) {
+                    this._sdxPending = false;
+                    return nativeResult;
+                }
+            }
             if (id !== model.get("objectId")) return; // 이전 선택 객체의 늦은 응답
             var revision = this._sdxRevision, context = this._securityContext();
             var tenant = model.getTenant();

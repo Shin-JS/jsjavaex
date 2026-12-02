@@ -24,6 +24,9 @@ widget.setValue("sdxECCAEnableDetailAttributeControl", true);
 ```
 
 새 옵션은 패널 생성 시 적용됩니다. 배포 후 이미 열린 상세창은 닫고 위젯을 다시 로드합니다.
+위 설정은 생성 위젯의 `ENOChgGovernance.html` H1 설정 메모에도 포함돼 있습니다.
+상세 최초 응답에서 속성 모델이 아직 없으면 OOTB에서 모델을 먼저 만들고
+현재 CA의 제어 규칙이 도착할 때까지 제어 대상 필드를 숨깁니다.
 정보 아이콘 클릭 전에 상세 화면 진입 과정에서 패널이 만들어질 수 있습니다.
 `EditPropWidget.js`, `ConstantsMapping`, `Form`과 공통 prototype 수정은 필요 없습니다.
 OOTB 변경은 `ENOChgGovernanceUX.js` 안 D0의 한 생성자에 한정됩니다.
@@ -94,6 +97,7 @@ Mandatory와 MandatoryCheck의 네 조합을 독립 적용합니다. 읽기 전�
 ## 대표모델 검색
 
 편집 모드에서 표시되고 편집 가능한 `sdxECModel`에 자동완성과 돋보기를 붙입니다.
+분류 속성 `sdxECModelCCMAttr`가 우선 표시되는 경우에는 해당 입력란에 연결합니다.
 세 글자 이상 입력하면 자동완성 후보를 조회합니다. 두 경로 모두 `sdxMTopAssy` 한 건만 선택할 수 있으며, 기존 `sdxECCADataService.js`의
 모델 조회 서비스로 이름을 확인합니다. 선택한 이름은 OOTB TweakerManager의 모델 변경 경로에 반영되어
 다른 상세 속성과 같은 저장·취소 처리를 거칩니다.

@@ -36,6 +36,7 @@ const validator=factory('utils/AttributesUtils',{
 });
 const Parent=factory('facets/Properties/EditPropController',{
  'DS/EditPropWidget/facets/Common/FacetsBase':Root,
+ 'DS/EditPropWidget/models/EditPropModel':function(options){return makeModel(options.objectId);},
  'DS/EditPropWidget/utils/EditPropUtils':util,
  'DS/EditPropWidget/constants/EditPropConstants':constants,
  'DS/EditPropWidget/models/EditPropAttributeModel':Field,
@@ -117,10 +118,10 @@ function controller({enabled=true,types=['sdxECChangeAction']}={}){
  const c=Object.create(Custom.prototype);c.model=makeModel();c.context='ctx';c._sdxRevision=1;
  c._sdxDisposed=false;c._sdxPending=false;c._sdxRules=null;c.notifs=[];c.builds=0;
  c.options={sdxEccaDetail:enabled,sdxEccaDetailTypes:types,context:{getSecurityContext:()=>({SecurityContext:c.context})}};
- c.getModel=id=>!id||id===c.model.get('objectId')?c.model:null;c.setModel=m=>{c.model=m;};
+ c.getModel=id=>c.model&&(!id||id===c.model.get('objectId'))?c.model:null;c.setModel=m=>{c.model=m;};
  c.hideLoader=c.showLoader=c.updateReadWriteAccess=c.switchSaveButton=c.trackPropInitUXEvent=c.showUXnotifs=()=>{};
  c._setError=m=>c.notifs.push(m);c.getTabId=()=> 'properties';c.isReadOnly=()=>false;
- c._cancelPreviewUrlHandle=()=>{};c.getOccurrence=()=>({getAllModels:()=>[c.model]});
+ c._cancelPreviewUrlHandle=()=>{};c.getOccurrence=()=>({getAllModels:()=>c.model?[c.model]:[],getModel:()=>c.model});
  let organizers={};
  c.editPropertiesUI={editMode:false,isReadOnly:false,elements:{},
   _ManageValidButton(){},setAccordionProperties(){},isReadonly(){return this.isReadOnly;},
@@ -192,6 +193,18 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(Main.prototype._getFacet(otherMapping,'properties').require,'original');
 
  read=()=>Promise.resolve(rules());requests=[];
+ const firstOpen=controller();firstOpen.model=null;
+ delete firstOpen.options.sdxEccaDetail;
+ let finishInitialRules;
+ read=()=>new Promise(resolve=>{finishInitialRules=resolve;});
+ const firstOpenPending=load(firstOpen);await flush();
+ assert.deepEqual(requests,['ECR_CREATE'],'첫 진입에서 native 모델 생성 후 제어 API를 호출');
+ assert.equal(find(firstOpen,'Both').visible,false,'첫 규칙 응답 전에는 제어 필드를 노출하지 않음');
+ finishInitialRules(rules());await firstOpenPending;
+ assert.equal(find(firstOpen,'Both').visible,true);
+ assert.equal(find(firstOpen,'Hidden').visible,false);
+ read=()=>Promise.resolve(rules());
+ requests=[];
  const c=controller(),input=row(),before=JSON.stringify(input);
  await load(c,input);assert.deepEqual(requests,['ECR_CREATE']);
  assert.equal(JSON.stringify(input),before,'원래 응답을 변경하지 않음');
@@ -299,8 +312,9 @@ async function flush(){await new Promise(setImmediate);}
  }
  const target=modelInput(searchController);
  assert.equal(target.children.length,1,'조회 모드에는 버튼이 없음');
- searchController.editPropertiesUI._sharedOptions={editMode:true};
+ searchController.editPropertiesUI._sharedOptions={editMode:false};
  searchController.editPropertiesUI._switchEditionMode();
+ assert.equal(searchController.editPropertiesUI._sharedOptions.editMode,false,'R2026x 원본에서는 공유 옵션 값이 고정될 수 있음');
  const button=target.children.find(child=>child.tag==='button');
  assert.equal(button.className,'sdxEccaDetailModelSearch');
  assert.equal(target.children[0].readOnly,true);
@@ -335,6 +349,15 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
  assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
  assert.equal(auto.destroyed,true);
+ const classified=controller();
+ searchRow.results[0].data.push({name:'sdxECModelCCMAttr',nls:'대표모델',path:'sdxECModelCCMAttr',
+  type:'string',value:'CLASSIFIED',valueDB:'CLASSIFIED',readOnly:false,UIPosition:2});
+ await load(classified,searchRow);classified.editPropertiesUI._switchEditionMode();
+ const classifiedLines=classified.editPropertiesUI.getFormSection().getOrganizers().default._forms[0].fields;
+ assert.equal(find(classified,'sdxECModel').visible,false);
+ assert.ok(classifiedLines.find(line=>line._model.get(line._idAttr).get('name')==='sdxECModelCCMAttr')
+   .target.children.some(child=>child.className==='sdxEccaDetailModelSearch'));
+ searchRow.results[0].data.pop();
  const readOnlySearch=controller();
  searchRules.set('sdxECModel',{read:true,edit:false,order:1});
  await load(readOnlySearch,searchRow);readOnlySearch.editPropertiesUI._switchEditionMode();
