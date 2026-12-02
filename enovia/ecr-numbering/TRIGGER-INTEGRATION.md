@@ -7,22 +7,54 @@
 ## 기존 Create Action 유지
 
 R2026x GD의 `ENONewChangeActionApplicationAdapter.createBusinessObject(Context, CreateParameters)`에서
-`CreateParameters.create(context)` 호출 한 줄에 다음 변경을 적용합니다. 실제 변수명은 설치본 소스를 따릅니다.
+`BusinessObject businessObject = createParameters.create(context);`를 아래 코드로 교체합니다.
+실제 변수명은 설치본 소스를 따릅니다. `PropertyUtil`은 기존 `IPMLCommandName` 처리에서 사용하는 클래스입니다.
 
-```diff
-- BusinessObject businessObject = createParameters.create(context);
-+ BusinessObject businessObject = com.sdx.enovia.ecr.SdxEcrCreateOrganization.create(context, createParameters);
+```java
+final String rpeKey = "SDX_EC_CREATE_ORGANIZATION";
+final boolean useOrganizationRpe = "sdxECChangeAction".equals(createParameters.getType());
+String previousOrganization = null;
+String requestedOrganization = null;
+if (useOrganizationRpe) {
+    for (matrix.db.Attribute attribute : createParameters.getAttributeList()) {
+        if ("sdxECOrganization".equals(attribute.getName())) {
+            requestedOrganization = attribute.getValue();
+            break;
+        }
+    }
+    previousOrganization = PropertyUtil.getGlobalRPEValue(context, rpeKey);
+}
+
+BusinessObject businessObject;
+try {
+    if (useOrganizationRpe) {
+        if (requestedOrganization == null || requestedOrganization.trim().isEmpty()) {
+            PropertyUtil.unsetGlobalRPEValue(context, rpeKey);
+        } else {
+            PropertyUtil.setGlobalRPEValue(context, rpeKey, requestedOrganization.trim());
+        }
+    }
+    businessObject = createParameters.create(context);
+} finally {
+    if (useOrganizationRpe) {
+        if (previousOrganization == null || previousOrganization.isEmpty()) {
+            PropertyUtil.unsetGlobalRPEValue(context, rpeKey);
+        } else {
+            PropertyUtil.setGlobalRPEValue(context, rpeKey, previousOrganization);
+        }
+    }
+}
 ```
 
-[SdxEcrCreateOrganization.java](src/com/sdx/enovia/ecr/SdxEcrCreateOrganization.java)를 어댑터에서 참조할 수 있도록
-백엔드 빌드에 포함합니다. 기존 예외 처리, 외부 생성 트랜잭션, `IPMLCommandName`의 설정 및 정리는 그대로 둡니다.
+위 코드는 기존 어댑터 안에서 실행됩니다. 앞선 버전의 헬퍼 호출을 적용했다면 그 호출 한 줄을 위 코드로 교체합니다.
+기존 예외 처리, 외부 생성 트랜잭션, `IPMLCommandName`의 설정 및 정리는 그대로 둡니다.
 RPE 키 `SDX_EC_CREATE_ORGANIZATION`은 생성 호출 동안만 설정되며, 성공·실패 모두 호출 전 값으로 복원됩니다.
 
 기존 JPO 프로그램명과 `createAction` 메서드명 및 Argument 1 `${OBJECTID}`를 유지하고 Execute Deferred를 끕니다.
 로컬 JPO가 `void` 시그니처를 쓰면 그 시그니처와 기존 `return;`을 유지한 채 사업부 조회 변경만 적용할 수 있습니다.
 로컬 검증 시 NW 발의에서 `CreateParameters`의 값과 JPO의 RPE 조회값이 모두 `NW`인지,
 생성 응답과 DB의 최종 name이 모두 `ECR-N…`인지 확인합니다.
-SDK 대역 검사는 두 호출에 같은 Context를 사용하므로 실제 `emxTriggerManager` 경계의 RPE 전달은 로컬 서버에서 확인해야 합니다.
+SDK 대역 검사는 RPE 값을 받은 JPO의 채번을 검증합니다. 실제 `emxTriggerManager` 경계의 RPE 전달은 로컬 서버에서 확인해야 합니다.
 
 ## 채번 규칙과 처리
 
