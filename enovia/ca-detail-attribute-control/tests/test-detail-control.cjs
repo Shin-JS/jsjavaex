@@ -45,12 +45,24 @@ const Parent=factory('facets/Properties/EditPropController',{
  },
  'i18n!DS/EditPropWidget/assets/nls/langEditProp':nls
 });
+const modelLookups=[], modelChoosers=[];
+const SearchUtil={
+ initialize(){this.socket={};},
+ launchSearch(options){modelChoosers.push(options);},
+ destroy(){this.socket=null;}
+};
+const modelService={
+ normalize:object=>object,
+ readAttributes:scope=>new Promise(resolve=>modelLookups.push({scope,resolve}))
+};
 let read, requests=[], saved=0, destroyed=0;
 // 실제 OOTB onSave에서 검증 후 commit에 도달하는지 검사합니다.
 let Custom;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService.js'),'utf8'),{
  define(id,deps,fn){Custom=fn((ids,done)=>{
-  if(ids[0].endsWith('/sdxECCADataService'))done({});
+  if(ids[0].endsWith('/ENOXSearchUIController'))done();
+  else if(ids[0].endsWith('/ObjectOpenSearchUtil'))done(SearchUtil,modelService);
+  else if(ids[0].endsWith('/sdxECCADataService'))done({});
   else done({read:r=>{requests.push(r.state);return read(r);}});
  },Parent);}, console
 });
@@ -66,6 +78,17 @@ function label(){const icons=[];const result={icons,ownerDocument:{createElement
  querySelectorAll:selector=>icons.filter(i=>selector==='.mandIcon'&&i.className.includes('mandIcon')),
  querySelector:selector=>icons.find(i=>selector==='.sdxEccaDetailMandatory'&&i.className.includes('sdxEccaDetailMandatory')),
  appendChild:icon=>icons.push(icon)};return result;}
+function element(tag){
+ const listeners=new Map();
+ return {tag,style:{},children:[],parentNode:null,readOnly:false,ownerDocument:{createElement:element},
+  setAttribute(){},addEventListener(name,fn){listeners.set(name,fn);},removeEventListener(name){listeners.delete(name);},
+  click(){listeners.get('click')?.();},
+  appendChild(child){this.children.push(child);child.parentNode=this;},
+  removeChild(child){this.children.splice(this.children.indexOf(child),1);child.parentNode=null;},
+  querySelectorAll(){return this.children.filter(child=>child.tag==='input');}
+ };
+}
+let tweakerManager;
 function controller({enabled=true,types=['sdxECChangeAction']}={}){
  const c=Object.create(Custom.prototype);c.model=makeModel();c.context='ctx';c._sdxRevision=1;
  c._sdxDisposed=false;c._sdxPending=false;c._sdxRules=null;c.notifs=[];c.builds=0;
@@ -81,7 +104,9 @@ function controller({enabled=true,types=['sdxECChangeAction']}={}){
   updateTable(){c.builds++;const fields=[];for(const f of c.model.values()){
    if(!(f instanceof Field)||f.isTransient)continue;const l=label();
    if(f.mandatory)l.appendChild({className:'mandIcon',style:{}});
-   fields.push({_model:c.model,_idAttr:f.getIdentifier(),getContent:()=>({querySelector:()=>l}),label:l});
+   const target=element('div');target.appendChild(element('input'));
+   fields.push({_model:c.model,_idAttr:f.getIdentifier(),_form:{tweakerManager},target,
+    getContent:()=>({querySelector:selector=>selector==='.formValue'?target:l}),label:l});
   }organizers={default:{_forms:[{fields}]}};},
   initData(models){if(!models.length){organizers={};return;}this.updateTable();},
   getFormSection:()=>({getOrganizers:()=>organizers}),
@@ -119,6 +144,9 @@ async function load(c,response=row()){return c._onCompleteLoadModel(response);}
 async function flush(){await new Promise(setImmediate);}
 (async()=>{
  globals.UWA.Class=Root;
+ tweakerManager=factory('facets/Properties/TweakerManager',{'UWA/Core':{clone:field=>({...field})},'UWA/Class':Root,
+  'DS/WidgetServicesUI/helpers/Constants':{TYPES:new Proxy({},{get:(_,key)=>key})},
+  'DS/EditPropWidget/models/EditPropAttributeModel':Field,'i18n!DS/EditPropWidget/assets/nls/langEditProp':nls}).prototype;
  const hook=fs.readFileSync(path.join(__dirname,'../webapps/ENOChgGovernanceUX/ENOChgGovernanceUX.js'),'utf8');
  const d0=hook.slice(hook.indexOf('/* [D0 삽입 후 생성자 전체'));
  const ctor=d0.slice(d0.indexOf('function r()'),d0.indexOf('\n*/'));
@@ -197,6 +225,43 @@ async function flush(){await new Promise(setImmediate);}
  const locked=controller(),lockedResponse=row();lockedResponse.results[0].modifyAccess=false;
  await load(locked,lockedResponse);locked.editPropertiesUI._switchEditionMode();
  assert.equal(locked.editPropertiesUI.isReadonly(),true);assert.equal(find(locked,'Both').mandatory,false);
+ const searchController=controller(), searchRow=row(), searchRules=rules();
+ searchRow.results[0].data.push({name:'sdxECModel',nls:'대표모델',path:'sdxECModel',type:'string',
+  value:'CURRENT',valueDB:'CURRENT',readOnly:false,UIPosition:1});
+ searchRules.set('sdxECModel',{read:true,edit:true,order:1});
+ read=()=>Promise.resolve(searchRules);
+ await load(searchController,searchRow);
+ function modelInput(c){
+  return c.editPropertiesUI.getFormSection().getOrganizers().default._forms[0].fields
+   .find(line=>line._model.get(line._idAttr).get('name')==='sdxECModel').target;
+ }
+ const target=modelInput(searchController);
+ assert.equal(target.children.length,1,'조회 모드에는 버튼이 없음');
+ searchController.editPropertiesUI._sharedOptions={editMode:true};
+ searchController.editPropertiesUI._switchEditionMode();
+ const [,button]=target.children;
+ assert.equal(button.className,'sdxEccaDetailModelSearch');
+ assert.equal(target.children[0].readOnly,true);
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'CURRENT');
+ button.click();await flush();
+ assert.equal(modelChoosers[0].allowedTypes,'sdxMTopAssy');
+ modelChoosers[0].in_apps_callback([{type:'Change Action',id:'wrong'}]);
+ assert.equal(modelLookups.length,0);
+ modelChoosers[0].in_apps_callback([{type:'sdxMTopAssy',id:'PID'}]);
+ assert.equal(modelLookups[0].scope.securityContext,'ctx');
+ modelLookups[0].resolve({name:'SELECTED'});await flush();
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED',searchController.notifs.join(' | '));
+ assert.equal(find(searchController,'sdxECModel').hasChanged(),true,'네이티브 변경 모델에 반영');
+ button.click();await flush();modelChoosers[1].in_apps_callback([{type:'sdxMTopAssy',id:'LATE'}]);
+ searchController.editPropertiesUI._sharedOptions.editMode=false;
+ searchController.editPropertiesUI._switchEditionMode();
+ modelLookups[1].resolve({name:'LATE'});await flush();
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED');
+ assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
+ const readOnlySearch=controller();
+ searchRules.set('sdxECModel',{read:true,edit:false,order:1});
+ await load(readOnlySearch,searchRow);readOnlySearch.editPropertiesUI._switchEditionMode();
+ assert.equal(modelInput(readOnlySearch).children.length,1,'읽기 전용 대표모델에는 버튼이 없음');
  const duplicates=controller(),duplicateResponse=row(),duplicateRules=rules();
  duplicateResponse.results[0].data.push(...['Plan','sdxECType','PlanText'].map(name=>({
   name,nls:name,path:name,type:'string',value:'stored',valueDB:'stored',readOnly:false,UIPosition:1

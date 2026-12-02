@@ -9,6 +9,45 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
 ], function (require, EditPropController) {
     "use strict";
 
+    function editable(ui) {
+        var editMode = ui._sharedOptions ? ui._sharedOptions.editMode : ui.editMode;
+        return editMode === true && !ui.isReadonly();
+    }
+
+    function modelSearchLine(ui, model) {
+        var section = ui.getFormSection(), organizers = section && section.getOrganizers();
+        var forms = Object.keys(organizers || {}).reduce(function (all, key) {
+            return all.concat(organizers[key]._forms || []);
+        }, []);
+        for (var i = 0; i < forms.length; i++) {
+            var line = (forms[i].fields || []).find(function (candidate) {
+                var field = candidate._model === model && model.get(candidate._idAttr);
+                return field && field.get("name") === "sdxECModel" &&
+                    field.get("visible") !== false && !field.get("readOnly");
+            });
+            if (line) return line;
+        }
+    }
+
+    function removeModelSearch(controller) {
+        var search = controller._sdxModelSearch;
+        if (!search) return;
+        controller._sdxModelSearch = null;
+        search.dispose();
+    }
+
+    function loadModelSearch() {
+        return new Promise(function (resolve, reject) {
+            require(["DS/ENOXSearchUIController/ENOXSearchUIController",
+                "DS/sdxENOChgGovernanceUX/custom/services/sdxECCADataService"], function () {
+                require(["DS/ENOXSearchUIController/ObjectOpenSearchUtil",
+                    "DS/sdxECCAAutoClass/sdxECCAModelSearchService"], function (chooser, service) {
+                    resolve({chooser: chooser, service: service});
+                }, reject);
+            }, reject);
+        });
+    }
+
     function value(item) {
         if (item && typeof item === "object" && !Array.isArray(item)) {
             item = item.valueDB !== undefined ? item.valueDB : item.value;
@@ -99,6 +138,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         },
 
         loadModels: function () {
+            removeModelSearch(this);
             this._sdxRevision++;
             this._sdxRules = null;
             this._sdxPending = true;
@@ -125,6 +165,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                     types.indexOf(property(row, "type")) < 0 || !model || model.isMergedModel()) {
                 this._sdxRules = null;
                 this._sdxPending = false;
+                removeModelSearch(this);
                 return parent.apply(this, arguments);
             }
             var id = this._getID(row);
@@ -140,6 +181,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                     self._securityContext() !== context;
             }
             this._sdxPending = true;
+            removeModelSearch(this);
             this.editPropertiesUI.initData([]);
             this.editPropertiesUI.switchComponentMode(true);
             this.updateReadWriteAccess(false);
@@ -162,6 +204,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 self._sdxPending = false;
                 // 기존 모델 구성·권한 계산·화면 구성으로 돌아갑니다.
                 parent.call(self, controlledResponse(response, result.rules), options);
+                self._refreshModelSearch();
             }).catch(function (error) {
                 if (cancelled()) return;
                 self._sdxRules = null;
@@ -183,18 +226,110 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 self._applyMandatory();
                 var result = update.apply(this, arguments);
                 self._drawMandatory();
+                self._refreshModelSearch();
                 return result;
             };
             ui._switchEditionMode = function () {
                 var result = mode.apply(this, arguments);
                 self._applyMandatory();
                 self._drawMandatory();
+                self._refreshModelSearch();
                 return result;
             };
             this._sdxRestoreUI = function () {
                 ui.updateTable = update;
                 ui._switchEditionMode = mode;
             };
+        },
+
+        _refreshModelSearch: function () {
+            var controller = this, ui = this.editPropertiesUI, model = this.getModel();
+            var line = this._sdxRules && !this._sdxPending && !this._sdxDisposed &&
+                model && editable(ui) && modelSearchLine(ui, model);
+            var target = line && line.getContent().querySelector(".formValue");
+            var manager = line && line._form && line._form.tweakerManager;
+            var state = this._sdxModelSearch, context = this._securityContext();
+            if (state && state.target === target && state.model === model && state.context === context) return;
+            removeModelSearch(this);
+            if (!target || !manager || typeof manager._modelChangeValue !== "function") return;
+
+            var id = model.get("objectId"), tenant = model.getTenant();
+            var button = target.ownerDocument.createElement("button");
+            var icon = target.ownerDocument.createElement("span");
+            var inputs = new Map(), originalDisplay = target.style.display;
+            var chooser, observer, request = 0;
+            button.type = "button";
+            button.className = "sdxEccaDetailModelSearch";
+            button.title = "대표모델 검색";
+            button.setAttribute("aria-label", button.title);
+            icon.className = "fonticon fonticon-search";
+            icon.setAttribute("aria-hidden", "true");
+            button.appendChild(icon);
+            target.style.display = "flex";
+            target.appendChild(button);
+
+            function lockInputs() {
+                Array.prototype.forEach.call(target.querySelectorAll("input, textarea"), function (input) {
+                    if (!inputs.has(input)) inputs.set(input, input.readOnly);
+                    input.readOnly = true;
+                });
+            }
+            function current() {
+                var field = model.get(line._idAttr);
+                return controller._sdxModelSearch === state && !controller._sdxDisposed && !controller._sdxPending &&
+                    controller.getModel() === model && model.get("objectId") === id &&
+                    controller._securityContext() === context && model.getTenant() === tenant &&
+                    editable(ui) && field && field.get("visible") !== false && !field.get("readOnly");
+            }
+            function stale(number) { return number !== request || !current(); }
+            function fail(error, number) {
+                if (!stale(number)) controller._setError(error && error.message || "대표모델 검색에 실패했습니다.", "error");
+            }
+            function accept(objects, service) {
+                if (!objects || objects.length !== 1) return;
+                var selected = service.normalize(objects[0]);
+                if (!selected || selected.type !== "sdxMTopAssy") return;
+                var number = ++request;
+                function expired() { return stale(number); }
+                service.readAttributes({id: selected.id, tenant: tenant,
+                    securityContext: context, isCancelled: expired}).then(function (details) {
+                    if (expired() || !details || !details.name) return;
+                    var field = model.get(line._idAttr);
+                    if (field.get("valueDB") === details.name) return;
+                    manager._modelChangeValue(model, field, details.name, details.name);
+                    ui._ManageValidButton();
+                }).catch(function (error) { fail(error, number); });
+            }
+            function open() {
+                if (!current()) return;
+                var number = ++request;
+                loadModelSearch().then(function (modules) {
+                    if (stale(number)) return;
+                    if (!chooser) {
+                        chooser = Object.create(modules.chooser);
+                        chooser.initialize();
+                    }
+                    chooser.launchSearch({title: button.title, allowedTypes: "sdxMTopAssy",
+                        criteria: "", multiSel: false, defaultMode: false, default_with_precond: true,
+                        in_apps_callback: function (objects) {
+                            if (!stale(number)) accept(objects, modules.service);
+                        }});
+                }).catch(function (error) { fail(error, number); });
+            }
+            state = this._sdxModelSearch = {target: target, model: model, context: context, dispose: function () {
+                if (observer) observer.disconnect();
+                button.removeEventListener("click", open);
+                if (button.parentNode === target) target.removeChild(button);
+                inputs.forEach(function (previous, input) { input.readOnly = previous; });
+                target.style.display = originalDisplay;
+                if (chooser && chooser.socket) chooser.destroy();
+            }};
+            lockInputs();
+            if (typeof MutationObserver !== "undefined") {
+                observer = new MutationObserver(lockInputs);
+                observer.observe(target, {childList: true, subtree: true});
+            }
+            button.addEventListener("click", open);
         },
 
         _applyMandatory: function () {
@@ -280,6 +415,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
 
         destroyComponent: function () {
             this._sdxDisposed = true;
+            removeModelSearch(this);
             this._sdxRevision++;
             if (this._sdxRestoreUI) this._sdxRestoreUI();
             this._sdxRules = null;
