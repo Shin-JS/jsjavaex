@@ -112,6 +112,12 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         return rules.get(typeof name === "string" ? name.replace(/CCMAttr$/, "") : name);
     }
 
+    // 모델 검색은 분류 필드에도 연결되며, 단계는 기본 필드를 우선 사용합니다.
+    var modelFieldPriority = {
+        sdxECModelCCMAttr: 0, sdxECModel: 1,
+        sdxECModelStep: 0, sdxECModelStepCCMAttr: 1
+    };
+
     function readRules(request) {
         return new Promise(function (resolve, reject) {
             // 통합 파일부터 로딩해야 내부 named AMD 모듈의 별도 URL 요청이 생기지 않습니다.
@@ -146,7 +152,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                     var next = Object.assign({}, field), rule = ruleFor(rules, field.name);
                     var show = !!rule && rule.read && field.visible !== false &&
                         field.name !== "sdxECType" && !/Text$/.test(field.name) &&
-                        !classificationNames.has(field.name);
+                        (modelFieldPriority[field.name] !== undefined || !classificationNames.has(field.name));
                     next.visible = show;
                     next.readOnly = !show || readonly(field) || !rule.edit;
                     // 조회 모드의 초기 빈값 오류를 만들지 않습니다. 편집 시 모델에 설정합니다.
@@ -297,11 +303,28 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
 
             // OOTB prepends a deployment/mask rank to UIPosition. Use one rank for
             // controlled fields after conversion so Order controls sorting within each form.
-            var fields = model.getAllAttributes();
-            Object.keys(fields).forEach(function (id, index) {
-                var field = fields[id];
-                if (!field || typeof field.get !== "function" || field.get("visible") !== true) return;
-                var rule = ruleFor(rules, field.get("name"));
+            var fields = Object.values(model.getAllAttributes()).filter(function (field) {
+                return field && typeof field.get === "function" && field.get("visible") === true;
+            });
+            var preferredFields = new Map();
+            fields.forEach(function (field) {
+                var name = field.get("name"), priority = modelFieldPriority[name];
+                if (priority === undefined) return;
+                var key = name.replace(/CCMAttr$/, ""), preferred = preferredFields.get(key);
+                var preferredPriority = preferred && modelFieldPriority[preferred.get("name")];
+                if (!preferred || priority < preferredPriority ||
+                    (priority === preferredPriority && preferred.get("group") !== "Default" && field.get("group") === "Default")) {
+                    preferredFields.set(key, field);
+                }
+            });
+            fields.forEach(function (field, index) {
+                var name = field.get("name"), preferred = typeof name === "string" && preferredFields.get(name.replace(/CCMAttr$/, ""));
+                if (preferred && preferred !== field) {
+                    field.set("visible", false);
+                    field.set("readOnly", true);
+                    return;
+                }
+                var rule = ruleFor(rules, name);
                 if (rule) field.set("positionUI", "1-1-" + rule.order + "-" + index);
             });
             return result;

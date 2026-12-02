@@ -495,7 +495,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         if (!session.modelSearchEnabled) return;
         var fields = view.propModel && view.propModel.getAttributeFromField &&
             view.propModel.getAttributeFromField("name", "sdxECModel");
-        var field = fields && fields[0];
+        var field = fields && (fields.find(function (item) { return fieldValue(item, "visible") !== false; }) || fields[0]);
         if (field && (field.visible === false || field.readOnly === true)) return;
         if (session.modelSearchLoading) throw new Error("모델 속성 조회가 끝난 뒤 저장해 주세요.");
         var selected = session.modelSearchSelection;
@@ -1434,7 +1434,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
         if (!session || session.type !== "sdxECChangeAction" || session.disposed) return Promise.resolve(function () {});
         var classification = options && options.classification === true;
         var view = facet.listview, disposed = false, applying = false, observer = null, rules = null;
-        var names = new Set(), ranks = new Map(), restores = [], restoreModel = null;
+        var names = new Set(), ranks = new Map(), preferredModelFields = new Map(), restores = [], restoreModel = null;
         function closed() { return disposed || session.disposed || session.transitioning || session.status === "error"; }
         function collect(data) {
             ["publicAttributes", "extensionAttributes"].forEach(function (group) {
@@ -1444,8 +1444,20 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
         }
         collect(view.data);
         function ruleName(name) { return classification && typeof name === "string" ? name.replace(/CCMAttr$/, "") : name; }
-        function visible(name) {
+        function modelFieldName(name) {
+            var key = ruleName(name);
+            return key === "sdxECModel" || key === "sdxECModelStep" ? key : null;
+        }
+        function visible(field) {
+            var name = get(field, "name"), key = modelFieldName(name);
             var rule = rules && rules.get(ruleName(name));
+            if (key) {
+                // 기본 폼에 검색과 모델 단계 자동 입력이 연결되어 있습니다.
+                if (classification && session.hasBaseModelField && session.hasBaseModelField(key)) return false;
+                var preferredId = preferredModelFields.get(key);
+                if (preferredId !== undefined && preferredId !== field.getIdentifier()) return false;
+                return !!rule && rule.read;
+            }
             // 규칙 조회가 완료되면 기본 폼을 먼저 표시합니다.
             // 분류 목록이 도착하면 알려진 중복만 숨깁니다. 분류 대기가 기본 폼을 막지 않습니다.
             if (!classification && session.classificationControlNames && session.classificationControlNames.has(name)) return false;
@@ -1461,10 +1473,16 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
             names.add(name);
             return true;
         }
+        function rememberModelField(field) {
+            var key = modelFieldName(get(field, "name"));
+            if (key && controlled(field) && !preferredModelFields.has(key)) {
+                preferredModelFields.set(key, field.getIdentifier());
+            }
+        }
         function apply(field) {
             var name = get(field, "name");
             if (!controlled(field) || typeof field.set !== "function") return;
-            var rule = rules && rules.get(ruleName(name)), show = visible(name);
+            var rule = rules && rules.get(ruleName(name)), show = visible(field);
             var flags = {visible: show, readOnly: !show || !rule.edit,
                 mandatory: show && rule.mandatoryCheck, positionUI: "2-1-" + (ranks.get(ruleName(name)) || 1000000),
                 // 분류의 class ID와 기존 section/form/group은 유지합니다.
@@ -1500,7 +1518,13 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
         function enforce() {
             if (closed() || applying) return;
             applying = true;
-            try { syncClassificationNames(); var fields = all(); Object.keys(fields).forEach(function (key) { apply(fields[key]); }); }
+            try {
+                var fields = Object.values(all());
+                preferredModelFields.clear();
+                fields.forEach(rememberModelField);
+                syncClassificationNames();
+                fields.forEach(apply);
+            }
             finally { applying = false; }
         }
         function decorate() {
@@ -1516,14 +1540,14 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
                         var flex = line.elements && line.elements.flexLine;
                         if (classification && flex) {
                             var content = typeof line.getContent === "function" ? line.getContent() : flex;
-                            var display = visible(name) ? "" : "none";
+                            var display = visible(field) ? "" : "none";
                             if (content.style.display !== display) content.style.display = display;
                         }
                         var label = flex && flex.querySelector(".formLabel");
                         if (!label) return;
                         if (!label.classList.contains("sdxECCAControlledLabel")) label.classList.add("sdxECCAControlledLabel");
                         var icon = label.querySelector(".sdxECCAControlMandatory");
-                        var rule = rules && rules.get(ruleName(name)), show = visible(name) && rule.mandatory;
+                        var rule = rules && rules.get(ruleName(name)), show = visible(field) && rule.mandatory;
                         if (show && !icon) {
                             icon = document.createElement("span");
                             icon.className = "mandIcon wux-ui3ds wux-ui-3ds-new-create sdxECCAControlMandatory";
@@ -1552,6 +1576,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
                 if (!closed()) {
                     var values = arguments.length > 1 ? [value] :
                         Array.isArray(key) ? key : key && typeof key.getIdentifier === "function" ? [key] : Object.values(key || {});
+                    values.forEach(rememberModelField);
                     values.forEach(apply);
                 }
                 var result = original.apply(this, arguments);
@@ -1570,6 +1595,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
             if (!classification) {
                 if (session.cleanupClassificationControl) session.cleanupClassificationControl();
                 session.attachClassificationControl = null;
+                session.hasBaseModelField = null;
                 if (session.refreshBaseAttributeControl === refreshBase) session.refreshBaseAttributeControl = null;
             }
         }
@@ -1582,6 +1608,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
         } else {
             session.cleanupAttributeControl = cleanup;
             session.refreshBaseAttributeControl = refreshBase;
+            session.hasBaseModelField = function (name) { return preferredModelFields.has(name); };
         }
         try {
             bindModel();
@@ -1619,9 +1646,9 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
                     }; });
                 });
                 wrap(view, "addAttributeOnUI", function (original) { return function (id, show) {
-                    var field = view.propModel.get(id), name = get(field, "name");
+                    var field = view.propModel.get(id);
                     // BL이 재표시를 요청해도 제어 설정의 숨김을 유지합니다.
-                    if (controlled(field)) show = visible(name);
+                    if (controlled(field)) show = visible(field);
                     return original.call(this, id, show);
                 }; });
             }
@@ -1713,7 +1740,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         function fieldModel(name) {
             var model = facet.listview && facet.listview.propModel;
             var fields = model && typeof model.getAttributeFromField === "function" && model.getAttributeFromField("name", name || "sdxECModel");
-            return fields && fields[0];
+            return fields && fields.find(function (field) { return read(field, "visible") !== false; });
         }
         function message(text) { if (mounted) mounted.error.textContent = text; }
         function write(value, name) {
