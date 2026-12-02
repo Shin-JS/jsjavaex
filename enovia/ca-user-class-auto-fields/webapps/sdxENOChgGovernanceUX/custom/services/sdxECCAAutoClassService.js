@@ -526,6 +526,23 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         if (!field && index < 0) throw new Error("sdxECOrganization 속성 정의를 찾지 못했습니다.");
         var updated = Object.assign({}, field, index >= 0 ? rows[index] : null, {value: value, modified: true});
         if (index >= 0) rows[index] = updated; else rows.push(updated);
+
+        // The immediate Create Action can read name before the kernel applies user attributes.
+        var division = value.trim().toUpperCase();
+        if (!/^(MX|NW|VD|DA|HME|W|N|V|A|H)$/.test(division)) return;
+        var nonce = [Math.random(), Math.random()].map(function (part) {
+            return Math.floor(part * 0x100000000).toString(16).padStart(8, "0");
+        }).join("");
+        var name = "SDXEC-TMP-" + division + "-" + Date.now().toString(36) + "-" + nonce;
+        result.basicAttributes.name = name;
+        var internal = result.attributes.internalAttributes;
+        if (!Array.isArray(internal)) internal = [];
+        result.attributes.internalAttributes = internal.filter(function (item) {
+            return !item || item.name !== "name";
+        });
+        result.attributes.internalAttributes.push({
+            name: "name", type: "string", value: name, basicAttribute: true, modified: true
+        });
     }
 
     /** OOTB BL/모델 직렬화가 끝난 콜백에서 문맥·정책·모델 선택값을 확정합니다. */

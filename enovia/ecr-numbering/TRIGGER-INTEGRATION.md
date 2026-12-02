@@ -1,60 +1,26 @@
 # ECR/ECO 채번 트리거 연결
 
-`sdxEcrNumbering.createAction`은 `sdxECOrganization`으로 채번합니다.
-기존 즉시 실행 Create Action 등록을 유지하려면 생성 어댑터에서 생성 요청의 사업부를 RPE로 전달합니다.
-속성이 저장된 뒤 채번하는 구성에는 아래 Modify Attribute Action 연결을 사용합니다. 설치 시 한 경로를 선택합니다.
-
 ## 기존 Create Action 유지
 
-R2026x GD의 `ENONewChangeActionApplicationAdapter.createBusinessObject(Context, CreateParameters)`에서
-`BusinessObject businessObject = createParameters.create(context);`를 아래 코드로 교체합니다.
-실제 변수명은 설치본 소스를 따릅니다. `PropertyUtil`은 기존 `IPMLCommandName` 처리에서 사용하는 클래스입니다.
+기존 OOTB 생성 어댑터와 REST 서비스는 원본을 사용합니다.
+커스텀 위젯의 `sdxECCAAutoClassService.js`가 첫 생성 요청에 `sdxECOrganization`과
+`SDXEC-TMP-<사업부>-<임시 식별자>` 형식의 기본 속성 `name`을 함께 넣습니다.
+R2026x GD의 `ENONewAttributesImpl.setModifiedAttributesOnCreateParameters()`는
+`internalAttributes`의 `basicAttribute: true`인 `name`을 `CreateParameters.setName()`으로 넘깁니다.
 
-```java
-final String rpeKey = "SDX_EC_CREATE_ORGANIZATION";
-final boolean useOrganizationRpe = "sdxECChangeAction".equals(createParameters.getType());
-String previousOrganization = null;
-String requestedOrganization = null;
-if (useOrganizationRpe) {
-    for (matrix.db.Attribute attribute : createParameters.getAttributeList()) {
-        if ("sdxECOrganization".equals(attribute.getName())) {
-            requestedOrganization = attribute.getValue();
-            break;
-        }
-    }
-    previousOrganization = PropertyUtil.getGlobalRPEValue(context, rpeKey);
-}
+즉시 실행 Create Action은 객체 ID로 임시 이름을 읽고 같은 트랜잭션에서
+`ECR-N…` 또는 `ECO-N…` 같은 최종 번호로 이름을 바꿉니다.
+사업부 입력은 동일한 생성 요청의 `sdxECOrganization`에도 기존과 같이 저장됩니다.
 
-BusinessObject businessObject;
-try {
-    if (useOrganizationRpe) {
-        if (requestedOrganization == null || requestedOrganization.trim().isEmpty()) {
-            PropertyUtil.unsetGlobalRPEValue(context, rpeKey);
-        } else {
-            PropertyUtil.setGlobalRPEValue(context, rpeKey, requestedOrganization.trim());
-        }
-    }
-    businessObject = createParameters.create(context);
-} finally {
-    if (useOrganizationRpe) {
-        if (previousOrganization == null || previousOrganization.isEmpty()) {
-            PropertyUtil.unsetGlobalRPEValue(context, rpeKey);
-        } else {
-            PropertyUtil.setGlobalRPEValue(context, rpeKey, previousOrganization);
-        }
-    }
-}
-```
+- 기존 `sdxEcrNumbering.createAction` 등록과 Argument 1 `${OBJECTID}`를 사용합니다. Execute Deferred는 끕니다.
+- 커스텀 위젯보다 먼저 JPO를 갱신합니다. 임시 이름 없이 들어오는 기존 호출은 저장된 `sdxECOrganization`을 사용합니다.
+- 이전 RPE 버전을 로컬에서 적용했다면 생성 어댑터의 RPE 추가분을 되돌립니다.
+  Modify Attribute Action을 별도로 시험했다면 채번 연결을 기존 Create Action으로 복원합니다.
+- 로컬 JPO가 `void`라면 시그니처 및 기존 `return;`을 유지하고 사업부 조회 블록을 갱신합니다.
 
-위 코드는 기존 어댑터 안에서 실행됩니다. 앞선 버전의 헬퍼 호출을 적용했다면 그 호출 한 줄을 위 코드로 교체합니다.
-기존 예외 처리, 외부 생성 트랜잭션, `IPMLCommandName`의 설정 및 정리는 그대로 둡니다.
-RPE 키 `SDX_EC_CREATE_ORGANIZATION`은 생성 호출 동안만 설정되며, 성공·실패 모두 호출 전 값으로 복원됩니다.
-
-기존 JPO 프로그램명과 `createAction` 메서드명 및 Argument 1 `${OBJECTID}`를 유지하고 Execute Deferred를 끕니다.
-로컬 JPO가 `void` 시그니처를 쓰면 그 시그니처와 기존 `return;`을 유지한 채 사업부 조회 변경만 적용할 수 있습니다.
-로컬 검증 시 NW 발의에서 `CreateParameters`의 값과 JPO의 RPE 조회값이 모두 `NW`인지,
-생성 응답과 DB의 최종 name이 모두 `ECR-N…`인지 확인합니다.
-SDK 대역 검사는 RPE 값을 받은 JPO의 채번을 검증합니다. 실제 `emxTriggerManager` 경계의 RPE 전달은 로컬 서버에서 확인해야 합니다.
+로컬 확인에서 먼저 NW 생성 요청의 두 값(`sdxECOrganization=NW`, `name=SDXEC-TMP-NW-…`)이 전달되는지 봅니다.
+그다음 JPO의 `originalName`이 동일한 임시 이름인지 확인합니다. 생성 완료 후에는 화면 제목, DB의 최종 `name`,
+생성 API 응답이 기존 표시 규칙을 따르는지 확인합니다. 특히 임시 이름이 응답이나 최종 DB name에 남지 않아야 합니다.
 
 ## 채번 규칙과 처리
 
@@ -69,7 +35,7 @@ payload의 policy를 대신 변경하지 않습니다.
 1. 즉시 실행 Create Action에서 OBJECTID 한 개를 받습니다. Modify Attribute Action에서는 ATTRNAME도 받고 다른 속성의 수정은 건너뜁니다.
 2. type과 policy를 검사한 뒤 name을 읽고 이미 해당 policy와 맞는 유효한 번호면 반환합니다.
    ECR/ECO 접두어가 policy와 다르거나 번호가 잘못되었으면 오류로 처리합니다.
-3. Create Action은 RPE에 전달된 사업부를 우선 사용합니다. 전달된 값이 없거나 Modify Attribute Action이면
+3. Create Action은 형식이 유효한 임시 이름에서 사업부를 확인합니다. 기존 형식의 호출과 Modify Attribute Action은
    객체의 `sdxECOrganization`을 조회합니다. 유효한 사업부를 확인한 뒤 한국 날짜를 한 번 확정합니다.
 4. temp query bus로 해당 접두어·사업부·날짜의 기존 name들을 조회하고 최대 순번 + 1을 계산합니다.
 5. `DomainObject.newInstance(context, objectId)`로 객체를 얻고 `setName(context, candidate)`로 이름을 변경합니다.
@@ -96,7 +62,7 @@ payload의 policy를 대신 변경하지 않습니다.
 타입 이벤트는 모든 속성 수정에서 실행되고, JPO는 `sdxECOrganization`만 처리합니다.
 이미 유효한 번호가 있는 ECR/ECO의 속성을 수정해도 번호는 유지됩니다.
 이 트리거를 쓰면 기존 미채번 ECR/ECO에도 해당 속성을 저장할 때 최초 채번이 발생할 수 있습니다.
-새 객체의 생성에만 적용해야 한다면 생성 백엔드의 저장 직후 호출을 사용합니다.
+새 객체의 생성에만 적용하려면 위 Create Action 연결을 사용합니다.
 
 ## 동시성 보장 범위
 
@@ -121,12 +87,11 @@ payload의 policy를 대신 변경하지 않습니다.
 ## 검증
 
 `python3 run_jpo_only_tests.py`는 배포 JPO 원본을 SDK 대역과 컴파일하고,
-MX/NW 등 사업부 변환, ECR/ECO 분리, 빈 속성 및 잘못된 값 오류, 기존 번호 보존,
+MX/NW 사업부 변환, 저장 속성이 비어 있을 때 임시 이름을 통한 ECR/ECO 발급,
+지원하지 않는 값과 임시 이름 오류, 기존 번호 보존,
 다른 속성 건너뛰기, 순번 경계와 충돌 재시도를 검사합니다.
 
-실제 R2026x 환경에서는 ECR 발의(MX/NW)와 CO를 각각 생성해,
-트리거 실행 시점의 속성값과 트랜잭션 상태, 화면·REST 응답·DB의 name 일치,
-생성 실패 시 rollback을 확인합니다. 생성 경로가 속성을 기본값으로만 두거나
-속성 수정 이벤트를 생략하는 경우에는 저장을 담당하는 백엔드에서 채번을 호출합니다.
+실제 R2026x 환경에서는 ECR 발의(MX/NW)와 CO를 각각 생성해 트리거 실행 시점의 임시 이름,
+화면·REST 응답·DB의 최종 name, 생성 실패 시 rollback을 확인합니다.
 
 [DS Multi-trigger Events](https://cjlr.srm.covisint.com/enovia/docv6/English/DteCustomizingMap/dte-c-trigger-design-multitrigger.htm) · [DS Business Object Event Macros](https://cjlr.srm.covisint.com/enovia/docv6/English/DteCustomizingMap/dte-r-macro-trigev-busobj.htm)

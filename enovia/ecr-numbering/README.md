@@ -2,7 +2,8 @@
 
 2026-10-22: 현재 구현은 **createAction 단일 메서드에서 최대번호 조회 후 rename 충돌 시 재시도**하는 방식입니다.
 [jpo/sdxEcrNumbering_mxJPO.java](jpo/sdxEcrNumbering_mxJPO.java)는 기존 Create Action에서 객체 ID 한 개를 받습니다.
-생성 어댑터가 RPE에 전달한 `sdxECOrganization`을 먼저 읽고, 전달된 값이 없으면 객체 ID로 저장된 속성을 조회합니다.
+커스텀 위젯이 첫 생성 요청의 기본 속성 `name`에 넣은 사업부를 읽습니다.
+임시 이름 없이 호출되면 객체 ID로 저장된 `sdxECOrganization`을 조회합니다. OOTB 어댑터는 원본을 사용합니다.
 속성 저장 후 채번하는 구성은 타입의 `modifyattribute action`에서 `args[1]`에 수정한 속성명을 전달합니다.
 
 2026-11-13: 채번 대상은 정확한 `sdxECChangeAction` 타입이며 생성된 객체의 policy로 구분합니다.

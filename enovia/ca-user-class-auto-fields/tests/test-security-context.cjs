@@ -34,9 +34,16 @@ if(process.argv[2]) {
  const services=service.factory(...Array.from(service.deps,(dep,i)=>i===0?extend:dep.endsWith('/ENONewAjaxRequests')?{_post(body,options){sent={body,options};}}:{}));
  const instance=Object.assign({},services,{service:'https://example/3dspace',tenant:'OnPremise',header:{SecurityContext:'GLOBAL-B'},rawTypeInfo:[{}],enrichWithMetrics(){}});
  const create=Object.assign({},methods,{model:{getSecurityContext:()=> 'DIALOG-A'},_create(data,options){instance.createContent(data,options,()=>{},()=>{});}});
- const result={defaultAttributes:{Type:{name:'Type',value:'sdxECChangeAction',persistData:[{name:'sdxECChangeAction'}]},SecurityContext:{name:'SecurityContext',value:'DIALOG-A'}},attributes:{publicAttributes:[]}};
+ const temporaryName='SDXEC-TMP-NW-mq4vxf00-123456789abcdef0';
+ const result={defaultAttributes:{Type:{name:'Type',value:'sdxECChangeAction',persistData:[{name:'sdxECChangeAction'}]},SecurityContext:{name:'SecurityContext',value:'DIALOG-A'}},
+  basicAttributes:{name:temporaryName},
+  attributes:{publicAttributes:[{name:'sdxECOrganization',value:'NW',modified:true}],
+   internalAttributes:[{name:'name',type:'string',value:temporaryName,basicAttribute:true,modified:true}]}};
  create.onSubmit(result,{eventID:'createClose'});
  assert.equal(sent.options.header.SecurityContext,'DIALOG-A');
  assert.equal(sent.body.create[0].type,'sdxECChangeAction');
+ assert.equal(sent.body.create[0].basicAttributes.name,temporaryName);
+ assert.equal(sent.body.create[0].attributes.internalAttributes[0].value,temporaryName);
+ assert.equal(sent.body.create[0].attributes.publicAttributes[0].value,'NW');
  console.log('PASS: supplied OOTB Controller.onSubmit -> Services.createContent sends dialog context as HTTP header despite different global/header context');
 }

@@ -1,7 +1,6 @@
 import matrix.db.Context;
 import matrix.db.MQLCommand;
 import com.matrixone.apps.domain.DomainObject;
-import com.matrixone.apps.domain.util.PropertyUtil;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -78,10 +77,13 @@ public class sdxEcrNumbering_mxJPO {
         if (revision == null) throw new IllegalStateException("Missing revision result buffer");
         revision = revision.trim(); // An empty revision is valid.
 
-        // The create adapter supplies the pending value before the kernel applies the attributes.
-        String division = args.length == 1
-                ? PropertyUtil.getGlobalRPEValue(context, "SDX_EC_CREATE_ORGANIZATION") : null;
-        if (division == null || division.trim().isEmpty()) {
+        String division;
+        if (args.length == 1 && originalName.startsWith("SDXEC-TMP-")) {
+            if (!originalName.matches("SDXEC-TMP-(MX|NW|VD|DA|HME|W|N|V|A|H)-[0-9a-z]{1,13}-[0-9a-f]{16}")) {
+                throw new IllegalArgumentException("Invalid temporary change action name: " + originalName);
+            }
+            division = originalName.split("-", 4)[2];
+        } else {
             division = MQLCommand.exec(context, "print bus $1 select $2 dump",
                     Arrays.asList(objectId, "attribute[" + organizationAttribute + "]"));
         }

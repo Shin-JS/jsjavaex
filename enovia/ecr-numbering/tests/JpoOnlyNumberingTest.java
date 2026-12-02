@@ -1,7 +1,6 @@
 import matrix.db.Context;
 import matrix.db.MQLCommand;
 import com.matrixone.apps.domain.DomainObject;
-import com.matrixone.apps.domain.util.PropertyUtil;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -76,17 +75,19 @@ public class JpoOnlyNumberingTest {
     }
 
     static void checkCreateActionOrganization() throws Exception {
-        String key = "SDX_EC_CREATE_ORGANIZATION";
-        Fixture f = fixture("sdxECR");
-        f.divisionCode = "N"; // The stored value is still the fixture's default MX.
-        PropertyUtil.setGlobalRPEValue(f.context, key, "NW");
-        f.run();
-        check(f.name.equals(f.prefix() + "0001"));
+        for (String policy : new String[]{"sdxECR", "sdxECO"}) {
+            Fixture f = fixture(policy);
+            f.name = "SDXEC-TMP-NW-mq4vxf00-123456789abcdef0";
+            f.organization = null;
+            f.divisionCode = "N";
+            f.run();
+            check(f.name.equals(f.prefix() + "0001"));
 
-        f.name = "temporary";
-        f.divisionCode = "W";
-        f.run("own-id", "sdxECOrganization");
-        check(f.name.equals(f.prefix() + "0001"));
+            f = fixture(policy);
+            f.name = "SDXEC-TMP-NW-invalid";
+            fails(f);
+            check(f.renames == 0);
+        }
     }
     public static void main(String[] args) throws Exception {
         for (String policy : new String[]{"sdxECR", "sdxECO"}) {

@@ -543,11 +543,11 @@ for(const shape of ['missing-field','empty-field','getter-field','property-field
 // 모델 직렬화 후 정책이 Change Action으로 돌아가도 최종 콜백에서 복구합니다.
 {
  const cases=[];
- for (const policyName of ['sdxECR','sdxECO']) {
+ for (const [policyName, division] of [['sdxECR','MX'],['sdxECR','NW'],['sdxECO','MX']]) {
   config={sdxECCAEnableAutoClassByOrganization:true,sdxECCAAutoClassType:'sdxECChangeAction',sdxECCAFixedClassId:'C1'};
   const typed=data();typed.defaultAttributes.Type.value='sdxECChangeAction';
   typed.basicAttributes={policy:'Change Action',vault:'Original Vault'};
-  const facets=metadata();api.attachBridge(typed,facets,{},policyName);
+  const facets=metadata();api.attachBridge(typed,facets,{organizationCode:division},policyName);
   const state=facets[0].options.sdxECCAAutoSession;
   let finish;
   const original=function(callback){assert.equal(this,view);finish=callback;return 'pending';};
@@ -556,18 +556,28 @@ for(const shape of ['missing-field','empty-field','getter-field','property-field
   cases.push({state,view,facet,original,finish:()=>finish});
   let received;
   assert.equal(view.onSubmit(result=>{received=result;}),'pending');
-  const outgoing={defaultAttributes:typed.defaultAttributes,attributes:{publicAttributes:[]},basicAttributes:{policy:'Change Action',description:'Keep description'}};
+  const originalInternal=[{name:'name',value:'Old name'},{name:'policy',value:policyName}];
+  const outgoing={defaultAttributes:typed.defaultAttributes,attributes:{publicAttributes:[],internalAttributes:originalInternal},basicAttributes:{policy:'Change Action',description:'Keep description'}};
   finish(outgoing);assert.equal(received,outgoing);
   assert.equal(outgoing.basicAttributes.policy,policyName);
   assert.equal(outgoing.basicAttributes.vault,'Original Vault');
   assert.equal(outgoing.basicAttributes.description,'Keep description');
   assert.equal(outgoing.attributes.publicAttributes.length,1);
   assert.equal(outgoing.attributes.publicAttributes[0].name,'sdxECOrganization');
-  assert.equal(outgoing.attributes.publicAttributes[0].value,'MX',policyName);
+  assert.equal(outgoing.attributes.publicAttributes[0].value,division,policyName);
   assert.equal(outgoing.attributes.publicAttributes[0].modified,true);
+  const temporaryName=outgoing.basicAttributes.name;
+  assert.match(temporaryName,new RegExp('^SDXEC-TMP-'+division+'-[0-9a-z]+-[0-9a-f]{16}$'));
+  assert.equal(outgoing.attributes.internalAttributes.filter(row=>row.name==='name').length,1);
+  assert.equal(outgoing.attributes.internalAttributes[0],originalInternal[1]);
+  const nameAttribute=outgoing.attributes.internalAttributes[1];
+  assert.equal(nameAttribute.value,temporaryName);
+  assert.equal(nameAttribute.basicAttribute,true);
+  assert.equal(nameAttribute.modified,true);
   view.onSubmit(result=>{received=result;});
   const parsed={defaultAttributes:typed.defaultAttributes,attributes:{publicAttributes:[]}};
   finish(parsed);assert.equal(received.basicAttributes.policy,policyName);assert.equal(received.basicAttributes.vault,'Original Vault');
+  assert.notEqual(received.basicAttributes.name,temporaryName);
   view.onSubmit(result=>{received=result;});finish(false);assert.equal(received,false);
  }
  assert.notEqual(cases[0].view.onSubmit,cases[1].view.onSubmit);
