@@ -80,7 +80,7 @@ const modelService={
  readAttributes:scope=>new Promise(resolve=>modelLookups.push({scope,resolve}))
 };
 let changeActionInfo = () => Promise.resolve({data:[{type:'sdxECChangeAction',current:'ECR_CREATE',policy:'sdxECR'}]});
-let readObjectContext = () => Promise.reject(Error('unexpected object context lookup'));
+let readIndividualAttributes = () => { throw Error('unexpected individual attributes lookup'); };
 let read, requests=[], requestScopes=[], saved=0, destroyed=0;
 // 실제 OOTB onSave에서 검증 후 commit에 도달하는지 검사합니다.
 let Custom;
@@ -92,9 +92,9 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGove
   else if(ids[0].endsWith('/sdxECCAModelSearchService'))done(modelService);
   else if(ids[0].endsWith('/AutoComplete'))done(AutoComplete,SearchTree,SearchNode);
   else if(ids[0].endsWith('/ChgDataService'))done({getChangeActionInfo:changeActionInfo});
+  else if(ids[0].endsWith('/EditPropAjaxRequests'))done({getListOfAttributes:readIndividualAttributes});
   else if(ids[0].endsWith('/sdxECCADataService'))done({});
-  else done({readObjectContext:r=>readObjectContext(r),
-   read:r=>{requests.push(r.state);requestScopes.push(r);return read(r);}});
+  else done({read:r=>{requests.push(r.state);requestScopes.push(r);return read(r);}});
  },Parent);}, console:{...console,error:(...args)=>searchRenderErrors.push(args)}
 });
 function makeModel(id='A'){
@@ -136,6 +136,7 @@ function controller({enabled=true,types=['sdxECChangeAction']}={}){
  c.getModel=id=>c.model&&(!id||id===c.model.get('objectId'))?c.model:null;c.setModel=m=>{c.model=m;};
  c.hideLoader=c.showLoader=c.updateReadWriteAccess=c.switchSaveButton=c.trackPropInitUXEvent=c.showUXnotifs=()=>{};
  c._setError=m=>c.notifs.push(m);c.getTabId=()=> 'properties';c.isReadOnly=()=>false;
+ c.isUIReadonly=c.isReadOnly;
  c._cancelPreviewUrlHandle=()=>{};c.getOccurrence=()=>({getAllModels:()=>c.model?[c.model]:[],getModel:()=>c.model});
  let organizers={};
  c.editPropertiesUI={editMode:false,isReadOnly:false,elements:{},
@@ -570,33 +571,58 @@ async function flush(){await new Promise(setImmediate);}
  delete incomplete.response.results[0].sdxECOrganization.B;
  delete incomplete.response.results[0].policy.B;
  const contextRequests = [];
- readObjectContext = request => {
+ function individualResponse(organization) {
+  const response = row('sdxECChangeAction','ECO_CREATE','B');
+  response.results[0].data.push({name:'sdxECOrganization',valueDB:organization});
+  return response;
+ }
+ const originalChangeActionInfo = changeActionInfo;
+ changeActionInfo = id => {
+  assert.equal(id,'B');
+  return Promise.resolve({data:[{type:'sdxECChangeAction',policy:'sdxECO'}]});
+ };
+ readIndividualAttributes = request => {
   contextRequests.push(request);
-  return Promise.resolve({type:'sdxECChangeAction', current:'ECO_CREATE', policy:'sdxECO', organization:'NW'});
+  request.onComplete(individualResponse('NW'));
  };
  requestScopes = [];
  await load(incomplete.c, incomplete.response);
- assert.deepEqual(contextRequests.map(r => [r.id, r.securityContext]),[['B','ctx']]);
+ assert.equal(contextRequests.length,1);
+ assert.equal(contextRequests[0].securityContext,'ctx');
+ assert.deepEqual(Array.from(contextRequests[0].modelList, item => item.get('objectId')),['B']);
+ assert.ok(contextRequests[0].modelList.every(item => !item.isMergedModel()));
  assert.deepEqual(requestScopes.map(r => [r.policy, r.state, r.organizationCode]),
   [['sdxECR','ECR_CREATE','MX'],['sdxECO','ECO_CREATE','NW']]);
  assert.equal(incomplete.c._sdxPending,false);
  assert.ok(find(incomplete.c,'Both').get('visible'));
 
+ const bothMissing = selection();
+ delete bothMissing.response.results[0].sdxECOrganization;
+ readIndividualAttributes = request => {
+  assert.deepEqual(Array.from(request.modelList, item => item.get('objectId')),['A','B']);
+  const response = individualResponse('NW');
+  response.results.push({physicalID:'A', type:'sdxECChangeAction', policy:'sdxECR', current:'ECR_CREATE',
+   sdxECOrganization:'MX'});
+  request.onComplete(response);
+ };
+ requestScopes = [];
+ await load(bothMissing.c, bothMissing.response);
+ assert.deepEqual(requestScopes.map(r => r.organizationCode),['MX','NW']);
+
  const legacy = selection();
  delete legacy.response.results[0].sdxECOrganization.B;
- readObjectContext = () => Promise.resolve({
-  type:'sdxECChangeAction', current:'ECO_CREATE', policy:'sdxECO', organization:''
- });
+ readIndividualAttributes = request => request.onComplete(individualResponse(''));
  requestScopes = [];
  await load(legacy.c, legacy.response);
  assert.deepEqual(requestScopes.map(r => r.organizationCode),['MX','MX'],'DB 값이 빈 기존 CA만 MX 기본값');
 
  const accessDenied = selection();
  delete accessDenied.response.results[0].sdxECOrganization.B;
- readObjectContext = () => Promise.reject(Error('object context denied'));
+ readIndividualAttributes = request => request.onComplete({success:false});
  await load(accessDenied.c, accessDenied.response);
  assert.equal(accessDenied.c.builds,0);
- assert.match(accessDenied.c.notifs.at(-1), /object context denied/);
+ assert.match(accessDenied.c.notifs.at(-1), /개별 속성 조회에 실패/);
+ changeActionInfo = originalChangeActionInfo;
 
  const failedBulk = selection();
  read = request => request.organizationCode === 'NW' ?

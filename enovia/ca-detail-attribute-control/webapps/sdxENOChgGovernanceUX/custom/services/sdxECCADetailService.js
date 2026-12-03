@@ -126,17 +126,13 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         sdxECModelStep: 0, sdxECModelStepCCMAttr: 1
     };
 
-    function loadAttributeControlService() {
+    function readRules(request) {
         return new Promise(function (resolve, reject) {
             // 통합 파일부터 로딩해야 내부 named AMD 모듈의 별도 URL 요청이 생기지 않습니다.
             require(["DS/sdxENOChgGovernanceUX/custom/services/sdxECCADataService"], function () {
                 require(["DS/sdxECCAAutoClass/sdxECCAAttributeControlService"], resolve, reject);
             }, reject);
-        });
-    }
-
-    function readRules(request) {
-        return loadAttributeControlService().then(function (service) {
+        }).then(function (service) {
             return service.read(request).then(function (rules) {
                 if (!rules || request.isCancelled()) return null;
                 if (rules.size || request.state !== "ECR_CREATE") {
@@ -163,47 +159,100 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         return forObject(field && field.valueDB) || forObject(row[name]);
     }
 
-    function readSelectionRules(row, types, request) {
-        var requests = new Map();
-        return Promise.all(row.ids.map(function (id) {
-            var type = selectionValue(row, "type", id);
-            var state = selectionValue(row, "current", id);
-            var policy = selectionValue(row, "policy", id);
-            var organization = selectionValue(row, "sdxECOrganization", id);
-            return Promise.resolve().then(function () {
-                if (request.isCancelled()) return null;
-                if (type && state && policy && (organization === "MX" || organization === "NW")) {
-                    return {type: type, current: state, policy: policy, organization: organization};
-                }
-                // The standard change-action response may omit custom attributes in a selection.
-                return loadAttributeControlService().then(function (service) {
-                    return service.readObjectContext(Object.assign({}, request, {id: id}));
-                });
-            }).then(function (info) {
-                if (request.isCancelled()) return null;
-                if (!info || !info.type) throw new Error("선택한 객체의 실제 타입을 확인하지 못했습니다.");
-                if (types.indexOf(info.type) < 0) return null;
-                state = info.current;
-                policy = info.policy;
-                // 기존 단일 상세와 같이 DB의 사업부 값이 비어 있는 CA에는 MX 규칙을 사용합니다.
-                organization = info.organization || "MX";
-                if (!state || state !== state.trim() || !policy ||
-                        (organization !== "MX" && organization !== "NW")) {
-                    throw new Error("선택한 CA의 정책·상태·사업부 설정을 확인해 주세요.");
-                }
-                var key = JSON.stringify([state, policy, organization]);
-                if (!requests.has(key)) {
-                    requests.set(key, readRules(Object.assign({}, request, {
-                        state: state, policy: policy, organizationCode: organization
-                    })));
-                }
-                return requests.get(key).then(function (result) {
-                    if (request.isCancelled()) return null;
-                    if (!result) throw new Error("선택한 CA의 속성 제어 설정을 조회하지 못했습니다.");
-                    return {id: id, rules: result.rules};
+    function readUnmergedAttributes(ids, model, request) {
+        if (!ids.length || request.isCancelled()) return Promise.resolve(new Map());
+        var objects = model.getMergingModels();
+        var selected = ids.map(function (id) { return objects[id]; });
+        if (selected.some(function (object) { return !object || object.isMergedModel(); })) {
+            return Promise.reject(new Error("다중 선택에 포함된 CA 객체를 확인하지 못했습니다."));
+        }
+        return new Promise(function (resolve, reject) {
+            require(["DS/EditPropWidget/ajaxRequests/EditPropAjaxRequests"], resolve, reject);
+        }).then(function (service) {
+            if (request.isCancelled()) return new Map();
+            return new Promise(function (resolve, reject) {
+                // Normal OOTB read: passing only individual models omits the merge format.
+                service.getListOfAttributes({
+                    handleRequest: {},
+                    modelList: selected,
+                    tenant: request.tenant,
+                    securityContext: request.securityContext,
+                    attributes: true,
+                    navigateToMain: true,
+                    readonly: request.readonly,
+                    onComplete: function (response) {
+                        if (request.isCancelled()) { resolve(new Map()); return; }
+                        if (!response || response.success === false || !Array.isArray(response.results)) {
+                            reject(new Error("선택한 CA의 개별 속성 조회에 실패했습니다."));
+                            return;
+                        }
+                        var rows = new Map();
+                        response.results.forEach(function (row) {
+                            if (row && row.success !== false && !row.error && !row.ids && row.physicalID) {
+                                rows.set(row.physicalID, row);
+                            }
+                        });
+                        resolve(rows);
+                    }
                 });
             });
-        })).then(function (entries) {
+        });
+    }
+
+    function selectionContext(row, id) {
+        return {
+            id: id,
+            type: selectionValue(row, "type", id),
+            current: selectionValue(row, "current", id),
+            policy: selectionValue(row, "policy", id),
+            organization: selectionValue(row, "sdxECOrganization", id)
+        };
+    }
+
+    function completeSelectionContext(info, row) {
+        if (!row) throw new Error("선택한 CA의 개별 속성 응답을 확인하지 못했습니다.");
+        var individual = selectionContext(row, info.id);
+        var field = propertyField(row, "sdxECOrganization");
+        var hasOrganization = field && (field.valueDB !== undefined || field.value !== undefined) ||
+            Object.prototype.hasOwnProperty.call(row, "sdxECOrganization");
+        var organization = hasOrganization ?
+            individual.organization || value(field && field.value) || "MX" : info.organization;
+        return {
+            type: individual.type || info.type,
+            current: individual.current || info.current,
+            policy: individual.policy || info.policy,
+            organization: organization
+        };
+    }
+
+    function readSelectionRules(row, types, model, request) {
+        var requests = new Map();
+        var contexts = row.ids.map(function (id) { return selectionContext(row, id); });
+        var missing = new Set(contexts.filter(function (info) {
+            return !info.type || !info.current || !info.policy ||
+                (info.organization !== "MX" && info.organization !== "NW");
+        }).map(function (info) { return info.id; }));
+        return readUnmergedAttributes(Array.from(missing), model, request).then(function (rows) {
+            return Promise.all(contexts.map(function (info) {
+                if (request.isCancelled()) return null;
+                var id = info.id;
+                var context = missing.has(id) ? completeSelectionContext(info, rows.get(id)) : info;
+                if (context.type && types.indexOf(context.type) < 0) return null;
+                return Promise.resolve().then(function () {
+                    if (request.isCancelled() || (context.type && context.current && context.policy)) return null;
+                    return loadChangeActionInfo(id);
+                }).then(function (details) {
+                    if (request.isCancelled()) return null;
+                    if (details) {
+                        context.type = context.type || value(details.type);
+                        context.current = context.current || value(details.current);
+                        context.policy = context.policy || value(details.policy);
+                        context.organization = context.organization || value(details.sdxECOrganization);
+                    }
+                    return readSelectedRules(id, context);
+                });
+            }));
+        }).then(function (entries) {
             var selected = entries.filter(Boolean);
             if (request.isCancelled()) return null;
             if (!selected.length) return {};
@@ -223,6 +272,28 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             });
             return {rules: combined};
         });
+
+        function readSelectedRules(id, info) {
+            if (request.isCancelled()) return null;
+            if (!info.type) throw new Error("선택한 객체의 실제 타입을 확인하지 못했습니다.");
+            if (types.indexOf(info.type) < 0) return null;
+            var state = info.current, policy = info.policy, organization = info.organization;
+            if (!state || state !== state.trim() || !policy ||
+                    (organization !== "MX" && organization !== "NW")) {
+                throw new Error("선택한 CA의 정책·상태·사업부 설정을 확인해 주세요.");
+            }
+            var key = JSON.stringify([state, policy, organization]);
+            if (!requests.has(key)) {
+                requests.set(key, readRules(Object.assign({}, request, {
+                    state: state, policy: policy, organizationCode: organization
+                })));
+            }
+            return requests.get(key).then(function (result) {
+                if (request.isCancelled()) return null;
+                if (!result) throw new Error("선택한 CA의 속성 제어 설정을 조회하지 못했습니다.");
+                return {id: id, rules: result.rules};
+            });
+        }
     }
 
     function blank(value) {
@@ -296,8 +367,9 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                     model && model.isMergedModel() && Array.isArray(row.ids) && row.ids.length > 1 &&
                     response.transactionid) {
                 if (response.transactionid !== model.get("objectId")) return;
+                var readonly = this.isUIReadonly();
                 return this._loadControlledDetail(response, options, model, function (request) {
-                    return readSelectionRules(row, types, request);
+                    return readSelectionRules(row, types, model, Object.assign({}, request, {readonly: readonly}));
                 });
             }
             if ((enabled !== undefined && enabled !== true) || !row || response.success === false ||
