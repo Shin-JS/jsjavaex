@@ -360,6 +360,7 @@ define("DS/sdxECCAAutoClass/sdxECCAModelSearchService", [
 ], function (WAFData, Compass) {
     "use strict";
     var MODEL_TYPE = "sdxMTopAssy";
+    var PART_NUMBER = "EnterpriseExtension.V_PartNumber";
 
     function text(value) { return typeof value === "string" ? value : ""; }
     function escapeTerm(value) {
@@ -479,7 +480,10 @@ define("DS/sdxECCAAutoClass/sdxECCAModelSearchService", [
                                     !response.attributes || typeof response.attributes !== "object" || Array.isArray(response.attributes)) {
                                 throw new Error("모델 속성 조회 응답을 확인해 주세요.");
                             }
-                            resolve(response);
+                            var partNumber = response.attributes[PART_NUMBER];
+                            if (Array.isArray(partNumber) && partNumber.length === 1) partNumber = partNumber[0];
+                            partNumber = text(partNumber);
+                            resolve(Object.assign({}, response, {partNumber: partNumber.trim() ? partNumber : ""}));
                         } catch (error) { reject(error); }
                     },
                     onFailure: function () { reject(new Error("모델 속성을 조회하지 못했습니다. 객체 접근 권한과 서비스 배포를 확인해 주세요.")); },

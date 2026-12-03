@@ -530,7 +530,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                         return field && typeof field.get === "function" && field.get("visible") === true &&
                             (field.get("name") === name || field.get("name") === name + "CCMAttr");
                     });
-                    if (field && !field.get("readOnly") && !field.get("disable")) updateModelField(field, nextValue);
+                    // readOnly keeps manual editing off. The chooser supplies the derived value.
+                    if (field && !field.get("disable")) updateModelField(field, nextValue);
                 });
             }
             function accept(selected, service, onSelected) {
@@ -539,11 +540,13 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 function expired() { return stale(number); }
                 service.readAttributes({id: selected.id, tenant: tenant,
                     securityContext: context, isCancelled: expired}).then(function (details) {
-                    if (expired() || !details || !details.name) return;
+                    if (expired() || !details) return;
+                    var partNumber = details.partNumber;
+                    if (!partNumber) throw new Error("선택한 모델의 EnterpriseExtension.V_PartNumber 값이 없습니다.");
                     fillRepresentativeFields(details.attributes);
-                    updateModelField(model.get(line._idAttr), details.name);
+                    updateModelField(model.get(line._idAttr), partNumber);
                     ui._ManageValidButton();
-                    if (onSelected && !expired()) onSelected(selected, details.name);
+                    if (onSelected && !expired()) onSelected(selected, partNumber);
                 }).catch(function (error) { fail(error, number); });
             }
             var servicePromise;

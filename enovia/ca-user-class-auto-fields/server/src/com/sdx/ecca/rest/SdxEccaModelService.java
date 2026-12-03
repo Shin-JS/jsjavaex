@@ -24,6 +24,7 @@ import matrix.util.StringList;
 public class SdxEccaModelService extends RestService {
     private static final String MODEL_TYPE = "sdxMTopAssy";
     private static final String[] REPRESENTATIVE_MODEL_ATTRIBUTES = {
+        "EnterpriseExtension.V_PartNumber",
         "sdxMbomReferenceExt.sdxMPartPlantOrigin",
         "sdxMbomReferenceExt.sdxMPartSpec",
         "sdxMbomReferenceExt.sdxMTempPartNo",

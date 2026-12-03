@@ -25,10 +25,14 @@ const scope={query:'MODEL',tenant:'OnPremise',securityContext:'ctx::Leader.Org.S
  assert.equal(api.normalize({id:'p',name:'N',type:'Wrong'}),null);assert.equal(api.normalize({id:'p'}),null);
 
  const detailScope={id:'PID',tenant:scope.tenant,securityContext:scope.securityContext};
- const detailResponse={success:true,id:'1.2.3.4',physicalid:'PID',name:'MODEL',type:'sdxMTopAssy',attributes:{Description:'한글',Empty:'',Codes:['A','B']}};
+ const detailResponse={success:true,id:'1.2.3.4',physicalid:'PID',name:'MODEL',type:'sdxMTopAssy',
+  attributes:{Description:'한글',Empty:'',Codes:['A','B'],'EnterpriseExtension.V_PartNumber':['PART-42']}};
  response=detailResponse;let details=await api.readAttributes(detailScope);
  assert.equal(lookup.serviceName,'3DSpace');assert.equal(request.options.method,'GET');assert.equal(request.options.headers.SecurityContext,encodeURIComponent(scope.securityContext));
  assert.match(request.url,/models\/PID\/attributes$/);assert.equal(details.attributes.Description,'한글');assert.deepEqual(details.attributes.Codes,['A','B']);
+ assert.equal(details.partNumber,'PART-42');
+ response={...detailResponse,attributes:{V_PartNumber:'UNQUALIFIED'}};
+ assert.equal((await api.readAttributes(detailScope)).partNumber,'');
  response=JSON.stringify(detailResponse);assert.equal((await api.readAttributes({...detailScope,id:'1.2.3.4'})).name,'MODEL');
  for(const changes of [{physicalid:'OTHER'},{type:'Other'},{success:false},{attributes:[]},{name:''}]){
    response={...detailResponse,...changes};await assert.rejects(api.readAttributes(detailScope));
