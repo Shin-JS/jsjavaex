@@ -12,6 +12,7 @@ const values = {sdxECCAEnableAutoClassByOrganization: true, sdxECCAAutoClassType
 global.widget = {getValue: name => values[name]};
 // ENOVIA 외부 의존성이 필요한 기능을 실행할 때만 로드되는지도 확인합니다.
 requirejs.define('DS/WAFData/WAFData', [], () => ({}));
+requirejs.define('DS/UIKIT/Mask', [], () => ({}));
 requirejs.define('DS/i3DXCompassPlatformServices/i3DXCompassPlatformServices', [], () => ({}));
 for (const id of ['DS/ENONewWidget/ENONew/ENONewEngine',
  'DS/ENONewWidget/ENONew/Controller/ENONewController',
