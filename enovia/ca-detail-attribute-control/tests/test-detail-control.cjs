@@ -140,6 +140,15 @@ function controller({enabled=true,types=['sdxECChangeAction']}={}){
   }organizers={default:{_forms:[{fields}]}};},
   initData(models){if(!models.length){organizers={};return;}this.updateTable();},
   getFormSection:()=>({getOrganizers:()=>organizers}),
+  updateFormSection(_, model) {
+   const fields = organizers.default._forms[0].fields;
+   const index = fields.findIndex(line => model.get(line._idAttr).get('name') === 'sdxECModel');
+   const previous = fields[index], target = element('div');
+   target.appendChild(element('input'));
+   fields.splice(index, 0, {...previous, target,
+    getContent:()=>({querySelector:selector=>selector==='.formValue'?target:previous.label})});
+   return target;
+  },
   _switchEditionMode(){if(!this.isReadOnly)this.editMode=!this.editMode;return true;},
   validateModel:()=>!validator.validateModels([c.model]),
   saveIsNeeded:()=>true
@@ -329,6 +338,18 @@ async function flush(){await new Promise(setImmediate);}
  searchRow.results[0].data.push({name:'sdxECModel',nls:'대표모델',path:'sdxECModel',type:'string',
   value:'CURRENT',valueDB:'CURRENT',readOnly:false,UIPosition:1});
  searchRules.set('sdxECModel',{read:true,edit:true,order:1});
+ const representativeFields = {
+  sdxECModelStep:'DEVELOPMENT',
+  sdxECModelCategoryCCMAttr:'CATEGORY',
+  sdxECModelProduct:'PRODUCT',
+  sdxModelProjectName:'PROJECT',
+  sdxECModelProjectCode:'CODE'
+ };
+ Object.keys(representativeFields).forEach(name => {
+  searchRow.results[0].data.push({name,nls:name,path:name,type:'string',value:'previous',
+   valueDB:'previous',readOnly:false,UIPosition:2});
+  searchRules.set(name.replace(/CCMAttr$/, ''),{read:true,edit:true,order:2});
+ });
  read=()=>Promise.resolve(searchRules);
  await load(searchController,searchRow);
  function modelInput(c){
@@ -350,9 +371,20 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(modelLookups.length,0);
  modelChoosers[0].in_apps_callback([{type:'sdxMTopAssy',id:'PID'}]);
  assert.equal(modelLookups[0].scope.securityContext,'ctx');
- modelLookups[0].resolve({name:'SELECTED'});await flush();
+ modelLookups[0].resolve({name:'SELECTED',attributes:{
+  'sdxMbomReferenceExt.sdxMPartPlantOrigin':['DEVELOPMENT'],
+  'sdxMbomReferenceExt.sdxMPartSpec':'CATEGORY',
+  'sdxMbomReferenceExt.sdxMTempPartNo':'PRODUCT',
+  'sdxMbomReferenceExt.sdxMRealPartNo':'PROJECT',
+  'sdxMbomReferenceExt.sdxMPartReleaseAdmin':'CODE'
+ }});await flush();
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED',searchController.notifs.join(' | '));
  assert.equal(find(searchController,'sdxECModel').hasChanged(),true,'네이티브 변경 모델에 반영');
+ Object.entries(representativeFields).forEach(([name, expected]) => {
+  const field = find(searchController,name);
+  assert.equal(field.get('valueDB'),expected,name);
+  assert.equal(field.hasChanged(),true,name+' 저장 대상');
+ });
  const auto=autocompletes[0], autoInput=auto.getContent();
  assert.equal(auto.options.allowFreeInputFlag,false);
  assert.equal((await auto.options.elementsTree('ab')).roots.length,0);
@@ -364,8 +396,15 @@ async function flush(){await new Promise(setImmediate);}
  const candidates=await auto.options.elementsTree('MODEL');
  auto.selectedItems=candidates.roots[0];await flush();
  assert.equal(modelLookups[1].scope.id,'AUTO-ID');
- modelLookups[1].resolve({name:'AUTOCOMPLETE'});await flush();
+ find(searchController,'sdxECModelProduct').set('readOnly',true);
+ modelLookups[1].resolve({name:'AUTOCOMPLETE',attributes:{
+  'sdxMbomReferenceExt.sdxMPartPlantOrigin':'REVISED',
+  'sdxMbomReferenceExt.sdxMTempPartNo':'DISALLOWED'
+ }});await flush();
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
+ assert.equal(find(searchController,'sdxECModelStep').get('valueDB'),'REVISED');
+ assert.equal(find(searchController,'sdxECModelProduct').get('valueDB'),'PRODUCT');
+ assert.equal(find(searchController,'sdxECModelCategoryCCMAttr').get('valueDB'),'CATEGORY');
  assert.equal(auto.selectedItems.options.label,'AUTOCOMPLETE');
  button.click();await flush();modelChoosers[1].in_apps_callback([{type:'sdxMTopAssy',id:'LATE'}]);
  searchController.editPropertiesUI._sharedOptions.editMode=false;
@@ -374,6 +413,13 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
  assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
  assert.equal(auto.destroyed,true);
+ searchController.editPropertiesUI._switchEditionMode();
+ assert.ok(target.children.some(child=>child.className==='sdxEccaDetailModelSearch'));
+ const rebuilt = searchController.editPropertiesUI.updateFormSection({},searchController.model);
+ assert.notEqual(rebuilt,target);
+ assert.equal(target.children.length,1,'교체된 행에서 검색 UI 정리');
+ assert.equal(rebuilt.children.filter(child=>child.className==='sdxEccaDetailModelSearch').length,1,
+  '부분 갱신으로 교체된 대표모델 행에 돋보기 재연결');
  const classified=controller();
  searchRow.results[0].data.push({name:'sdxECModelCCMAttr',nls:'대표모델',path:'sdxECModelCCMAttr',
   type:'string',value:'CLASSIFIED',valueDB:'CLASSIFIED',readOnly:false,UIPosition:2});

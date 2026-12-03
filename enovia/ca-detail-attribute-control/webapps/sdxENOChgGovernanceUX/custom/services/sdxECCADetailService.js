@@ -10,6 +10,14 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
     "use strict";
 
     var MODEL_TYPE = "sdxMTopAssy";
+    // 등록창에서 사용하는 모델 확장 속성 → CA 속성 매핑입니다.
+    var REPRESENTATIVE_FIELDS = {
+        "sdxMbomReferenceExt.sdxMPartPlantOrigin": "sdxECModelStep",
+        "sdxMbomReferenceExt.sdxMPartSpec": "sdxECModelCategory",
+        "sdxMbomReferenceExt.sdxMTempPartNo": "sdxECModelProduct",
+        "sdxMbomReferenceExt.sdxMRealPartNo": "sdxModelProjectName",
+        "sdxMbomReferenceExt.sdxMPartReleaseAdmin": "sdxECModelProjectCode"
+    };
 
     function editable(ui) {
         var editMode = typeof ui.editMode === "boolean" ? ui.editMode :
@@ -420,6 +428,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var self = this, ui = this.editPropertiesUI;
             // 이 인스턴스만 연결합니다. OOTB prototype은 변경하지 않습니다.
             var update = ui.updateTable, mode = ui._switchEditionMode, validate = ui.validateModel;
+            var updateSection = ui.updateFormSection;
             ui.updateTable = function () {
                 self._applyMandatory();
                 var result = update.apply(this, arguments);
@@ -437,10 +446,19 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             ui.validateModel = function () {
                 return validate.apply(this, arguments) && self._validateSelectionMandatory();
             };
+            if (typeof updateSection === "function") {
+                // OOTB can replace one field DOM node without rebuilding the table.
+                ui.updateFormSection = function () {
+                    var result = updateSection.apply(this, arguments);
+                    refreshModelSearch(self);
+                    return result;
+                };
+            }
             this._sdxRestoreUI = function () {
                 ui.updateTable = update;
                 ui._switchEditionMode = mode;
                 ui.validateModel = validate;
+                if (typeof updateSection === "function") ui.updateFormSection = updateSection;
             };
         },
 
@@ -453,7 +471,8 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var state = this._sdxModelSearch, context = this._securityContext();
             if (state && state.target === target && state.model === model && state.context === context) return;
             removeModelSearch(this);
-            if (!target || !manager || typeof manager._modelChangeValue !== "function") return;
+            if (!target || !manager || typeof manager._modelChangeValue !== "function" ||
+                    (model.isMergedModel() && typeof manager._updateValue !== "function")) return;
 
             var id = model.get("objectId"), tenant = model.getTenant();
             var button = target.ownerDocument.createElement("button");
@@ -489,6 +508,31 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             function fail(error, number) {
                 if (!stale(number)) controller._setError(error && error.message || "대표모델 검색에 실패했습니다.", "error");
             }
+            function updateModelField(field, nextValue) {
+                if (model.isMergedModel()) {
+                    var values = Object.fromEntries(model.getMergedModelIds().map(function (id) {
+                        return [id, nextValue];
+                    }));
+                    manager._updateValue(model, field, values, values);
+                } else if (field.get("valueDB") !== nextValue || field.get("value") !== nextValue) {
+                    manager._modelChangeValue(model, field, nextValue, nextValue);
+                }
+            }
+            function fillRepresentativeFields(attributes) {
+                if (!attributes) return;
+                var fields = Object.values(model.getAllAttributes());
+                Object.keys(REPRESENTATIVE_FIELDS).forEach(function (source) {
+                    var nextValue = attributes[source];
+                    if (Array.isArray(nextValue) && nextValue.length === 1) nextValue = nextValue[0];
+                    if (typeof nextValue !== "string") return;
+                    var name = REPRESENTATIVE_FIELDS[source];
+                    var field = fields.find(function (field) {
+                        return field && typeof field.get === "function" && field.get("visible") === true &&
+                            (field.get("name") === name || field.get("name") === name + "CCMAttr");
+                    });
+                    if (field && !field.get("readOnly") && !field.get("disable")) updateModelField(field, nextValue);
+                });
+            }
             function accept(selected, service, onSelected) {
                 if (!selected || selected.type !== MODEL_TYPE) return;
                 var number = ++request;
@@ -496,18 +540,10 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 service.readAttributes({id: selected.id, tenant: tenant,
                     securityContext: context, isCancelled: expired}).then(function (details) {
                     if (expired() || !details || !details.name) return;
-                    var field = model.get(line._idAttr);
-                    if (model.isMergedModel()) {
-                        var values = Object.fromEntries(model.getMergedModelIds().map(function (id) {
-                            return [id, details.name];
-                        }));
-                        manager._updateValue(model, field, values, values);
-                        ui._ManageValidButton();
-                    } else if (field.get("valueDB") !== details.name) {
-                        manager._modelChangeValue(model, field, details.name, details.name);
-                        ui._ManageValidButton();
-                    }
-                    if (onSelected) onSelected(selected, details.name);
+                    fillRepresentativeFields(details.attributes);
+                    updateModelField(model.get(line._idAttr), details.name);
+                    ui._ManageValidButton();
+                    if (onSelected && !expired()) onSelected(selected, details.name);
                 }).catch(function (error) { fail(error, number); });
             }
             var servicePromise;
