@@ -2,8 +2,15 @@
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const Base = require('./uwa-class-stub.cjs');
 const widgetValue={};
+let activeMask;
+const wrapper = {getElement() { return activeMask; }};
+const document = {getElementsByClassName() { return [wrapper]; }};
 const definitions = new Map(), cache = new Map(), calls = [], timers = [];
 const prefix = 'DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService/';
+cache.set('DS/UIKIT/Mask', {unmask(target) {
+ assert.equal(target, wrapper);
+ activeMask = undefined;
+}});
 const api = {
  isEnabled: () => true, configureCreateType(o) { o.type = 'sdxECChangeAction'; },
  attachBridge(data, facets) { const session = {context:data.context}; facets.forEach(f => f.options.sdxECCAAutoSession = session); },
@@ -52,7 +59,7 @@ cache.set('require', (ids, done) => {
 });
 const snapshots = [Engine,Controller,Dialog,Properties,Classification,PropController].map(cls => Object.getOwnPropertyDescriptors(cls.prototype));
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService.js'),'utf8'), {
- widget:widgetValue, define(id,deps,factory) { definitions.set(id,{deps:Array.from(deps),factory}); }
+ widget:widgetValue, document, define(id,deps,factory) { definitions.set(id,{deps:Array.from(deps),factory}); }
 });
 function get(id) { if(cache.has(id))return cache.get(id); const d=definitions.get(id); assert(d,id); const value=d.factory(...d.deps.map(get)); cache.set(id,value); return value; }
 const entry=get('DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService');
@@ -62,6 +69,24 @@ assert(engine instanceof Engine);assert(controller instanceof Controller);assert
 assert.notEqual(engine.constructor,Engine);assert.notEqual(controller.constructor,Controller);assert.notEqual(dialog.constructor,Dialog);
 assert.equal(dialog.options.sdxECCATenant,'tenant-A');assert.equal(controller.getUI(),dialog);
 assert.equal(engine.options.events,options.events);
+const marker = {};
+const openingOptions = {events: {
+ onCancel: value => value,
+ onFailure: value => value,
+ onSuccess() { activeMask = marker; }
+}};
+for (const event of ['onCancel', 'onFailure']) {
+ activeMask = {};
+ const events = entry.launch(openingOptions).options.events;
+ assert.equal(events[event](marker), marker);
+ assert.equal(activeMask, undefined);
+}
+activeMask = {};
+const completed = entry.launch(openingOptions).options.events;
+completed.onSuccess();
+completed.onCancel();
+assert.equal(activeMask, marker);
+activeMask = undefined;
 assert.equal(widgetValue.sdxECCARuntime,api);assert.equal(options.type,undefined);
 assert.equal(engine.options.viewType,'tabView');assert.equal(options.viewType,undefined);
 assert.equal(engine.options.facets.length,1);assert.equal(engine.options.facets[0].name,'classificationFacet');

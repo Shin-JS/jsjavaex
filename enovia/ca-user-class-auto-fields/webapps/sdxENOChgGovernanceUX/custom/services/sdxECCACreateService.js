@@ -48,9 +48,27 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService", [
     "DS/ENONewWidget/ENONew/ENONewEngine",
     "DS/ENONewWidget/ENONew/Controller/ENONewController",
     "DS/ENONewWidget/ENONew/Controller/ENONewDialogController",
-    "DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService/PropertiesFacet"
-], function (AutoClass, BaseEngine, BaseController, BaseDialog) {
+    "DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService/PropertiesFacet",
+    "DS/UIKIT/Mask"
+], function (AutoClass, BaseEngine, BaseController, BaseDialog, PropertiesFacet, Mask) {
     "use strict";
+
+    function releaseOpeningMaskOnExit(options) {
+        if (typeof document === "undefined") return;
+        var wrapper = document.getElementsByClassName("moduleWrapper")[0];
+        var openingMask = wrapper && wrapper.getElement(" > .mask");
+        if (!openingMask) return;
+
+        var events = options.events = Object.assign({}, options.events);
+        ["onCancel", "onFailure"].forEach(function (event) {
+            var callback = events[event];
+            events[event] = function () {
+                // 생성 성공 후 상세 화면이 새로 표시한 마스크는 그대로 둡니다.
+                if (wrapper.getElement(" > .mask") === openingMask) Mask.unmask(wrapper);
+                if (typeof callback === "function") return callback.apply(this, arguments);
+            };
+        });
+    }
 
     // 이 서비스의 생성자입니다. 별도 AMD 파일 요청 없이 참조합니다.
 var Dialog = BaseDialog.extend({
@@ -207,6 +225,7 @@ return {
             AutoClass.configureCreateType(options);
             // OOTB Launcher와 같은 엔진을 상속하되, 이 생성창의 Controller만 교체합니다.
             widget.sdxECCARuntime = AutoClass;
+            releaseOpeningMaskOnExit(options);
             return new Engine(options);
         }
     };

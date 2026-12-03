@@ -15,12 +15,13 @@ context=vm.createContext(sandbox);vm.runInContext(fs.readFileSync(file,'utf8'),c
 for(const id of ['DS/ENONewWidget/ENONew/ENONewEngine','DS/ENONewWidget/ENONew/Controller/ENONewController',
  'DS/ENONewWidget/ENONew/Controller/ENONewDialogController','DS/ENONewWidget/ENONew/View/Facet/ENOListViewFacet'])
  sandbox.define(id,[],()=>Base.extend({objInfo:{options:{},events:{}}}));
+sandbox.define('DS/UIKIT/Mask',[],()=>({}));
 const load=ids=>new Promise((resolve,reject)=>sandbox.require(ids,(...items)=>resolve(items),reject));
 (async()=>{
  const [entry]=await load(['DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService']);
  const engine=entry.launch({type:'Change Action',options:{},context:{tenant:'T'}});
  assert.equal(engine.options.type,'sdxECChangeAction');assert.equal(typeof sandbox.widget.sdxECCARuntime.connectClassification,'function');
- const [properties]=await load(['DS/sdxECCACreate/PropertiesFacet']);assert.equal(typeof properties.prototype.init,'function');
+ const [properties]=await load(['DS/sdxENOChgGovernanceUX/custom/services/sdxECCACreateService/PropertiesFacet']);assert.equal(typeof properties.prototype.init,'function');
  const actual=requests.filter(url=>/custom\/services\//.test(url));assert.equal(actual.length,3);
  assert(actual.every(url=>/sdxECCA(CreateService|AutoClassService|DataService)\.js$/.test(url)));
  assert(!requests.some(url=>/sdxECCACreate\/|ClassificationProp\/|ClassificationsFacet\/|PLMNewLibraryActive\//.test(url)));
