@@ -49,5 +49,18 @@ const scope={tenant:'OnPremise',securityContext:'ctx::Leader.Org.Space',state:'C
  request=null;assert.equal(await api.read({...scope,isCancelled:()=>true}),null);assert.equal(request,null);
  mode='late';let cancelled=false;const late=api.read({...scope,isCancelled:()=>cancelled});
  await new Promise(r=>setImmediate(r));cancelled=true;held.onComplete(response([row()]));assert.equal(await late,null);
+ mode='ok';
+ const contextScope={...scope,id:'CA-PHYSICAL-ID'};
+ const contextPayload={success:true,id:contextScope.id,type:'sdxECChangeAction',
+  policy:'sdxECO',current:'ECO_CREATE',organization:'NW'};
+ payload=JSON.stringify(contextPayload);
+ assert.equal((await api.readObjectContext(contextScope)).organization,'NW');
+ assert.equal(request.url,'https://space/3dspace/resources/v1/modeler/sdxECCA/attributes/context/CA-PHYSICAL-ID');
+ assert.equal(request.options.headers.SecurityContext,encodeURIComponent(scope.securityContext));
+ for (const bad of [{id:'OTHER'},{policy:undefined},{current:7},{type:''},{success:false}]) {
+  payload={...contextPayload,...bad};await assert.rejects(api.readObjectContext(contextScope));
+ }
+ request=null;await assert.rejects(api.readObjectContext({...contextScope,id:'wrong/path'}));assert.equal(request,null);
+ assert.equal(await api.readObjectContext({...contextScope,isCancelled:()=>true}),null);
  console.log('PASS: scoped 3DSpace discovery, GET control endpoint, strict flags/order/duplicates/scope, empty rules, failed/timeout/discovery and stale-response rejection');
 })().catch(error=>{console.error(error);process.exitCode=1;});

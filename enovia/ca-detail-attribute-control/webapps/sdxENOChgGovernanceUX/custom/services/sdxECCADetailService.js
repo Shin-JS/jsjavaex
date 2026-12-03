@@ -126,13 +126,17 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         sdxECModelStep: 0, sdxECModelStepCCMAttr: 1
     };
 
-    function readRules(request) {
+    function loadAttributeControlService() {
         return new Promise(function (resolve, reject) {
             // 통합 파일부터 로딩해야 내부 named AMD 모듈의 별도 URL 요청이 생기지 않습니다.
             require(["DS/sdxENOChgGovernanceUX/custom/services/sdxECCADataService"], function () {
                 require(["DS/sdxECCAAutoClass/sdxECCAAttributeControlService"], resolve, reject);
             }, reject);
-        }).then(function (service) {
+        });
+    }
+
+    function readRules(request) {
+        return loadAttributeControlService().then(function (service) {
             return service.read(request).then(function (rules) {
                 if (!rules || request.isCancelled()) return null;
                 if (rules.size || request.state !== "ECR_CREATE") {
@@ -166,20 +170,26 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var state = selectionValue(row, "current", id);
             var policy = selectionValue(row, "policy", id);
             var organization = selectionValue(row, "sdxECOrganization", id);
-            if (type && types.indexOf(type) < 0) return null;
             return Promise.resolve().then(function () {
-                if (request.isCancelled() || (type && state && policy && organization)) return null;
-                return loadChangeActionInfo(id);
+                if (request.isCancelled()) return null;
+                if (type && state && policy && (organization === "MX" || organization === "NW")) {
+                    return {type: type, current: state, policy: policy, organization: organization};
+                }
+                // The standard change-action response may omit custom attributes in a selection.
+                return loadAttributeControlService().then(function (service) {
+                    return service.readObjectContext(Object.assign({}, request, {id: id}));
+                });
             }).then(function (info) {
                 if (request.isCancelled()) return null;
-                type = type || value(info && info.type);
-                if (!type) throw new Error("선택한 객체의 실제 타입을 확인하지 못했습니다.");
-                if (types.indexOf(type) < 0) return null;
-                state = state || value(info && info.current);
-                policy = policy || value(info && info.policy);
-                organization = organization || value(info && info.sdxECOrganization);
-                if (!state || state !== state.trim() || !policy || !organization) {
-                    throw new Error("선택한 CA의 정책·상태·사업부를 확인하지 못했습니다.");
+                if (!info || !info.type) throw new Error("선택한 객체의 실제 타입을 확인하지 못했습니다.");
+                if (types.indexOf(info.type) < 0) return null;
+                state = info.current;
+                policy = info.policy;
+                // 기존 단일 상세와 같이 DB의 사업부 값이 비어 있는 CA에는 MX 규칙을 사용합니다.
+                organization = info.organization || "MX";
+                if (!state || state !== state.trim() || !policy ||
+                        (organization !== "MX" && organization !== "NW")) {
+                    throw new Error("선택한 CA의 정책·상태·사업부 설정을 확인해 주세요.");
                 }
                 var key = JSON.stringify([state, policy, organization]);
                 if (!requests.has(key)) {
