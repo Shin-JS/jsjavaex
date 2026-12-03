@@ -38,7 +38,6 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
             libraryTitle: widget.getValue("sdxECCALibraryTitle"),
             libraryName: widget.getValue("sdxECCALibraryName"),
             searchEnabled: widget.getValue("sdxECCAEnableModelSearch"),
-            searchValueField: widget.getValue("sdxECCAModelSearchValueField"),
             controlUrl: widget.getValue("sdxECCAAttributeControlUrl")
         };
     }
@@ -796,8 +795,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         if (enabled === false || enabled === "false") return;
         var config = {
             enabled: enabled,
-            allowedTypes: "sdxMTopAssy",
-            valueField: settingsValues.searchValueField
+            allowedTypes: "sdxMTopAssy"
         };
         function report(error) {
             if (!session.disposed) console.error("[sdxECCAObjectSearch] 검색 연결 실패. 생성창은 계속 사용 가능합니다.", error);
@@ -1731,7 +1729,6 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         if (session.type !== "sdxECChangeAction" || config.enabled === false || config.enabled === "false") return function () {};
         var disposed = false, search = null, loading = false, observer = null, mounted = null, toolkit = null;
         var inputRevision = 0, requestNumber = 0, chooserNumber = 0, detailNumber = 0, candidates = new Map(), synchronizing = false;
-        var valueField = config.valueField || "name";
         function closed() { return disposed || session.disposed || session.transitioning || session.status === "error"; }
         function read(field, key) {
             var value = field && typeof field.get === "function" ? field.get(key) : undefined;
@@ -1784,7 +1781,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             try {
                 var node;
                 if (record) {
-                    node = new toolkit.Node({label: record.title || record.name, value: record.id,
+                    node = new toolkit.Node({label: record.partNumber || record.title || record.name, value: record.id,
                         name: record.name, searchText: (record.title || "") + " " + record.name, grid: {name: record.name}});
                     candidates.set(node, {record: record, revision: inputRevision});
                 }
@@ -1793,11 +1790,9 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         }
         function accept(record) {
             if (closed()) return;
-            var current = fieldModel(), value = record && record[valueField];
+            var current = fieldModel();
             if (!current || read(current, "readOnly") || read(current, "visible") === false) return;
-            if (!record || record.type !== MODEL_TYPE || typeof value !== "string" || !value) {
-                message("검색 결과에 저장할 " + valueField + " 값이 없습니다."); return;
-            }
+            if (!record || record.type !== MODEL_TYPE) return;
             requestNumber++; chooserNumber++;
             forget();
             var number = detailNumber, revision = inputRevision, context = session.context;
@@ -1814,13 +1809,13 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
                 if (!current || read(current, "readOnly") || read(current, "visible") === false) {
                     forget(); return;
                 }
-                record = Object.assign({}, record, {name: details.name, attributes: details.attributes});
-                value = record[valueField];
-                if (typeof value !== "string" || !value) throw new Error("모델의 저장값을 확인해 주세요.");
-                session.modelSearchSelection = {id: record.id, type: MODEL_TYPE, value: value, context: context, record: record};
+                var partNumber = details.partNumber;
+                if (!partNumber) throw new Error("선택한 모델의 EnterpriseExtension.V_PartNumber 값이 없습니다.");
+                record = Object.assign({}, record, {name: details.name, attributes: details.attributes, partNumber: partNumber});
+                session.modelSearchSelection = {id: record.id, type: MODEL_TYPE, value: partNumber, context: context, record: record};
                 session.modelSearchLoading = false;
                 fillRepresentativeFields(record.attributes);
-                write(value); syncNode(record); message("");
+                write(partNumber); syncNode(record); message("");
             }).catch(function (error) {
                 if (stale()) return;
                 forget(); syncNode(null); message(error.message || "모델 속성을 조회하지 못했습니다.");

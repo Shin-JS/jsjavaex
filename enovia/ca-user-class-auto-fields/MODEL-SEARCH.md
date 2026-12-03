@@ -18,8 +18,8 @@
   저장하지 않음. `sdxECModelText`가 같은 그룹에 있으면 기존 Text 복사 규칙이 정제된 값을 복사.
 - 검색 모듈/서비스 로딩 실패 시에도 선택 사항은 빈 값으로 저장 가능. 서비스 실패를 유효한 선택으로 처리하지 않음.
 
-기존 `sdxECCAModelSearchValueField`는 유지하며 기본값은 `name`입니다. 타입 제한은 이 기능의
-요구사항에 따라 `sdxMTopAssy`로 고정했고, 기존 `sdxECCAModelSearchTypes` 설정도 같은 값으로 갱신했습니다.
+선택을 확정하면 `EnterpriseExtension.V_PartNumber`를 `sdxECModel`의 표시값과 저장값으로 사용합니다.
+Part Number가 비어 있으면 해당 선택을 확정할 수 없습니다. 검색 대상 타입은 `sdxMTopAssy`입니다.
 `sdxECCAEnableModelSearch=false`를 명시하면 기존처럼 검색 기능과 선택 전용 보완을 적용하지 않습니다.
 이미 배포된 Searchable 서비스는 이 기능의 선행 조건이 아닙니다.
 

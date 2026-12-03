@@ -15,7 +15,7 @@ const globals = {window:{top:{performance:{mark(){}}}}, UWA:{
  is:(v,t)=>t===undefined ? v!==undefined && v!==null : typeof v===t,
  clone
 }, define(id,deps,factory){definitions.set(id,{deps:Array.from(deps),factory});},
- require(){}, console, setTimeout};
+ require(){}, console:{...console,debug(){}}, setTimeout};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),globals);
 function definition(name){return definitions.get('DS/EditPropWidget/'+name);}
 function factory(name, dependencies){const d=definition(name);return d.factory(...d.deps.map(x=>dependencies[x]||{}));}
@@ -39,6 +39,7 @@ const validator=factory('utils/AttributesUtils',{
  'UWA/Array':{isArray:Array.isArray},'DS/EditPropWidget/utils/EditPropUtils':util,
  'DS/WidgetServices/WidgetServices':services,'i18n!DS/EditPropWidget/assets/nls/langEditProp':nls
 });
+const saveRequests=factory('ajaxRequests/ServicesAjaxRequests',{});
 const Parent=factory('facets/Properties/EditPropController',{
  'DS/EditPropWidget/facets/Common/FacetsBase':Root,
  'DS/EditPropWidget/models/EditPropModel':function(options){return makeModel(options.objectId);},
@@ -96,7 +97,14 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGove
 });
 function makeModel(id='A'){
  const attrs={objectId:id,tenant:'OnPremise'};let changed={};
- return {get:k=>attrs[k],set(k,v){if(typeof k==='object')Object.assign(attrs,k);else attrs[k]=v;},
+ return {get:k=>attrs[k],set(k,v){
+  if(typeof k==='object')Object.assign(attrs,k);
+  else {
+   attrs[k]=v;
+   if(v instanceof Field && v.hasChanged()) changed[k]=v;
+   else delete changed[k];
+  }
+ },
   getAllAttributes:()=>attrs,values:()=>Object.values(attrs),getTenant:()=>attrs.tenant,
   getChangedValues:()=>changed,setChangedValues:v=>{changed=v;},clearChangedValue:()=>{changed={};},
   isMergedModel:()=>false,addEvent(){},getOptions:()=>({objectId:id}),destroy(){},
@@ -335,6 +343,8 @@ async function flush(){await new Promise(setImmediate);}
  await load(locked,lockedResponse);locked.editPropertiesUI._switchEditionMode();
  assert.equal(locked.editPropertiesUI.isReadonly(),true);assert.equal(find(locked,'Both').mandatory,false);
  const searchController=controller(), searchRow=row(), searchRules=rules();
+ searchRow.results[0].data.filter(field => ['Both','Check'].includes(field.name))
+  .forEach(field => { field.value = field.valueDB = 'existing'; });
  searchRow.results[0].data.push({name:'sdxECModel',nls:'대표모델',path:'sdxECModel',type:'string',
   value:'CURRENT',valueDB:'CURRENT',readOnly:false,UIPosition:1});
  searchRules.set('sdxECModel',{read:true,edit:true,order:1});
@@ -347,8 +357,8 @@ async function flush(){await new Promise(setImmediate);}
  };
  Object.keys(representativeFields).forEach(name => {
   searchRow.results[0].data.push({name,nls:name,path:name,type:'string',value:'previous',
-   valueDB:'previous',readOnly:false,UIPosition:2});
-  searchRules.set(name.replace(/CCMAttr$/, ''),{read:true,edit:true,order:2});
+   valueDB:'previous',readOnly:name==='sdxModelProjectCode',UIPosition:2});
+  searchRules.set(name.replace(/CCMAttr$/, ''),{read:true,edit:name==='sdxModelProjectCode',order:2});
  });
  read=()=>Promise.resolve(searchRules);
  await load(searchController,searchRow);
@@ -371,7 +381,7 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(modelLookups.length,0);
  modelChoosers[0].in_apps_callback([{type:'sdxMTopAssy',id:'PID'}]);
  assert.equal(modelLookups[0].scope.securityContext,'ctx');
- modelLookups[0].resolve({name:'SELECTED',attributes:{
+ modelLookups[0].resolve({name:'BUS-SELECTED',partNumber:'SELECTED',attributes:{
   'sdxMbomReferenceExt.sdxMPartPlantOrigin':['DEVELOPMENT'],
   'sdxMbomReferenceExt.sdxMPartSpec':'CATEGORY',
   'sdxMbomReferenceExt.sdxMTempPartNo':'PRODUCT',
@@ -382,9 +392,19 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(find(searchController,'sdxECModel').hasChanged(),true,'네이티브 변경 모델에 반영');
  Object.entries(representativeFields).forEach(([name, expected]) => {
   const field = find(searchController,name);
+  assert.equal(field.get('visible'),true,name+' 표시');
+  assert.equal(field.get('readOnly'),true,name+' 직접 입력 제한 유지');
   assert.equal(field.get('valueDB'),expected,name);
   assert.equal(field.hasChanged(),true,name+' 저장 대상');
  });
+ let representativeSave;
+ searchController._commitModels = ([model]) => {
+  representativeSave = saveRequests._createJSONModifiedAttribute(model);
+ };
+ searchController.onSave();await flush();
+ const savedModelValues = Object.fromEntries(representativeSave.requests.flatMap(request =>
+  request.body.map(operation => [operation.path,operation.value])));
+ assert.deepEqual(savedModelValues,{...representativeFields,sdxECModel:'SELECTED'});
  const auto=autocompletes[0], autoInput=auto.getContent();
  assert.equal(auto.options.allowFreeInputFlag,false);
  assert.equal((await auto.options.elementsTree('ab')).roots.length,0);
@@ -396,20 +416,19 @@ async function flush(){await new Promise(setImmediate);}
  const candidates=await auto.options.elementsTree('MODEL');
  auto.selectedItems=candidates.roots[0];await flush();
  assert.equal(modelLookups[1].scope.id,'AUTO-ID');
- find(searchController,'sdxECModelProduct').set('readOnly',true);
- modelLookups[1].resolve({name:'AUTOCOMPLETE',attributes:{
+ modelLookups[1].resolve({name:'BUS-AUTOCOMPLETE',partNumber:'AUTOCOMPLETE',attributes:{
   'sdxMbomReferenceExt.sdxMPartPlantOrigin':'REVISED',
-  'sdxMbomReferenceExt.sdxMTempPartNo':'DISALLOWED'
+  'sdxMbomReferenceExt.sdxMTempPartNo':'NEW_PRODUCT'
  }});await flush();
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
  assert.equal(find(searchController,'sdxECModelStep').get('valueDB'),'REVISED');
- assert.equal(find(searchController,'sdxECModelProduct').get('valueDB'),'PRODUCT');
+ assert.equal(find(searchController,'sdxECModelProduct').get('valueDB'),'NEW_PRODUCT');
  assert.equal(find(searchController,'sdxECModelCategoryCCMAttr').get('valueDB'),'CATEGORY');
  assert.equal(auto.selectedItems.options.label,'AUTOCOMPLETE');
  button.click();await flush();modelChoosers[1].in_apps_callback([{type:'sdxMTopAssy',id:'LATE'}]);
  searchController.editPropertiesUI._sharedOptions.editMode=false;
  searchController.editPropertiesUI._switchEditionMode();
- modelLookups[2].resolve({name:'LATE'});await flush();
+ modelLookups[2].resolve({name:'BUS-LATE',partNumber:'LATE'});await flush();
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
  assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
  assert.equal(auto.destroyed,true);
@@ -420,6 +439,14 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(target.children.length,1,'교체된 행에서 검색 UI 정리');
  assert.equal(rebuilt.children.filter(child=>child.className==='sdxEccaDetailModelSearch').length,1,
   '부분 갱신으로 교체된 대표모델 행에 돋보기 재연결');
+ rebuilt.children.find(child=>child.tag==='button').click();await flush();
+ modelChoosers.at(-1).in_apps_callback([{type:'sdxMTopAssy',id:'NO-PART-NUMBER'}]);
+ modelLookups.at(-1).resolve({name:'BUS-ONLY',partNumber:'',attributes:{
+  'sdxMbomReferenceExt.sdxMPartPlantOrigin':'UNRELATED'
+ }});await flush();
+ assert.match(searchController.notifs.at(-1), /V_PartNumber/);
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
+ assert.equal(find(searchController,'sdxECModelStep').get('valueDB'),'REVISED');
  const classified=controller();
  searchRow.results[0].data.push({name:'sdxECModelCCMAttr',nls:'대표모델',path:'sdxECModelCCMAttr',
   type:'string',value:'CLASSIFIED',valueDB:'CLASSIFIED',readOnly:false,UIPosition:2});

@@ -52,6 +52,7 @@ function fixture(mode={}) {
  const service={normalize:normalizer,readAttributes(scope){
    const result={success:true,id:scope.id,name:scope.id==='CHOOSER-ID'?'CHOOSER':scope.id.replace(/^ID-/,''),type:'sdxMTopAssy',
     attributes:{sdxModelCode:'CODE',Description:'한글',...representativeValues}};
+   result.partNumber = mode.noPartNumber ? '' : 'PART-'+result.name;
    if(!mode.deferDetails)return Promise.resolve(result);
    return new Promise((resolve,reject)=>details.push({scope,result,resolve,reject}));
  },search(scope){return new Promise((resolve,reject)=>pending.push({scope,resolve,reject}));}};
@@ -80,7 +81,7 @@ function fixture(mode={}) {
    assert.deepEqual(Array.from(ids),['DS/ENOXSearchUIController/ObjectOpenSearchUtil']);done(util);
   });}
  });
- const cleanup=api.install(facet,session,{enabled:mode.enabled,allowedTypes:'IGNORED',valueField:'name'});
+ const cleanup=api.install(facet,session,{enabled:mode.enabled,allowedTypes:'IGNORED'});
  return {session,facet,line,autos,pending,searches,details,requests,target,nativeBox,nativeInput,representative,mode,cleanup,observe:()=>observer?.(),current:()=>current,destroyed:()=>destroyed,changes:()=>changes};
 }
 const record=(name='MODEL-1')=>({id:'ID-'+name,name,title:'Title '+name,type:'sdxMTopAssy'});
@@ -95,7 +96,7 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  assert.equal(f.current().valueDB,'');assert.equal(auto.lastQuery,'MOD');
  assert.equal(f.pending[0].scope.securityContext,f.session.context);assert.equal(f.pending[0].scope.tenant,'OnPremise');
  f.pending[0].resolve([record()]);const tree=await p;auto.selectedItems=tree.roots[0];await settle();
- assert.equal(f.current().valueDB,'MODEL-1');assert.equal(f.session.modelSearchSelection.id,'ID-MODEL-1');
+ assert.equal(f.current().valueDB,'PART-MODEL-1');assert.equal(f.session.modelSearchSelection.id,'ID-MODEL-1');
  assert.equal(f.current().isModified,true);assert.equal(f.current().isUIModified,true);
  for(const [name,value] of Object.entries(representativeTargets)){
   const field=f.representative[name];
@@ -110,15 +111,15 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  // Out-of-order suggestions are discarded and cannot select an old object.
  auto.type('old');const old=auto.options.elementsTree('old');auto.type('new');const fresh=auto.options.elementsTree('new');
  f.pending[2].resolve([record('NEW')]);const latest=await fresh;f.pending[1].resolve([record('OLD')]);assert.equal((await old).roots.length,0);
- auto.selectedItems=latest.roots[0];await settle();assert.equal(f.current().valueDB,'NEW');
+ auto.selectedItems=latest.roots[0];await settle();assert.equal(f.current().valueDB,'PART-NEW');
  const button=f.target.children.find(n=>n.className==='sdxECCAObjectSearchButton');button.click();
  assert.equal(f.searches[0].allowedTypes,'sdxMTopAssy');assert.equal(f.searches[0].multiSel,false);
- f.searches[0].in_apps_callback([]);assert.equal(f.current().valueDB,'NEW');
- f.searches[0].in_apps_callback([record('A'),record('B')]);assert.equal(f.current().valueDB,'NEW');
- f.searches[0].in_apps_callback([{...record(),type:'OtherType'}]);assert.equal(f.current().valueDB,'NEW');
- f.searches[0].in_apps_callback([{id:'id-only'}]);assert.equal(f.current().valueDB,'NEW');
+ f.searches[0].in_apps_callback([]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches[0].in_apps_callback([record('A'),record('B')]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches[0].in_apps_callback([{...record(),type:'OtherType'}]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches[0].in_apps_callback([{id:'id-only'}]);assert.equal(f.current().valueDB,'PART-NEW');
  f.searches[0].in_apps_callback([{'ds6w:identifier':'CHOOSER','ds6w:label':'Chooser title',id:'CHOOSER-ID','ds6w:type':'sdxMTopAssy'}]);await settle();
- assert.equal(f.current().valueDB,'CHOOSER');assert.equal(auto.selectedItems.options.label,'Chooser title');
+ assert.equal(f.current().valueDB,'PART-CHOOSER');assert.equal(auto.selectedItems.options.label,'PART-CHOOSER');
  button.click();const beforeClear=f.searches.at(-1);auto.selectedItems=undefined;assert.equal(f.current().valueDB,'');assert.equal(f.session.modelSearchSelection,null);beforeClear.in_apps_callback([record('BEFORE-CLEAR')]);assert.equal(f.current().valueDB,'');
  auto.type('another');f.searches[0].in_apps_callback([record('LATE-CHOOSER')]);assert.equal(f.current().valueDB,'');
  let stopped=false;auto.content.fire('keydown',{keyCode:13,stopPropagation(){stopped=true;}});assert(stopped);
@@ -132,7 +133,7 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  const remount=fixture();remount.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();remount.searches[0].in_apps_callback([record('PRESERVED')]);
  await settle();
  const newTarget=new Element(),newBox=new Element(),newInput=new Element('input');newBox.appendChild(newInput);newTarget.appendChild(newBox);
- remount.line.elements.flexLine.formValue=newTarget;remount.observe();assert.equal(remount.autos.length,2);assert.equal(remount.autos[1].selectedItems.options.label,'Title PRESERVED');assert.equal(remount.current().valueDB,'PRESERVED');assert.equal(remount.nativeBox.style.display,'flex');remount.cleanup();assert.equal(newBox.style.display,'');
+ remount.line.elements.flexLine.formValue=newTarget;remount.observe();assert.equal(remount.autos.length,2);assert.equal(remount.autos[1].selectedItems.options.label,'PART-PRESERVED');assert.equal(remount.current().valueDB,'PART-PRESERVED');assert.equal(remount.nativeBox.style.display,'flex');remount.cleanup();assert.equal(newBox.style.display,'');
  const failed=fixture();failed.autos[0].type('failure');const failedTree=failed.autos[0].options.elementsTree('failure');failed.pending[0].reject(new Error('unavailable'));assert.equal((await failedTree).roots.length,0);assert.equal(failed.current().valueDB,'');failed.cleanup();
  const optional=fixture({failCore:true});assert.equal(optional.autos.length,0);assert.equal(optional.nativeInput.readOnly,true);optional.cleanup();
  const retry=fixture({failBundle:true}),retryButton=retry.target.children.find(n=>n.className==='sdxECCAObjectSearchButton');
@@ -146,11 +147,11 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  assert.equal(detail.details[0].scope.securityContext,detail.session.context);
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('SECOND')]);await settle();
  detail.details[1].resolve(detail.details[1].result);await settle();
- assert.equal(detail.current().valueDB,'SECOND');assert.equal(detail.session.modelSearchSelection.record.attributes.sdxModelCode,'CODE');
+ assert.equal(detail.current().valueDB,'PART-SECOND');assert.equal(detail.session.modelSearchSelection.record.attributes.sdxModelCode,'CODE');
  assert.equal(detail.session.modelSearchSelection.record.attributes.Description,'한글');assert.equal(detail.session.modelSearchLoading,false);
  assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'PROJECT-CODE');
  detail.details[0].result.attributes['sdxMbomReferenceExt.sdxMPartReleaseAdmin']='STALE';
- detail.details[0].resolve(detail.details[0].result);await settle();assert.equal(detail.current().valueDB,'SECOND');
+ detail.details[0].resolve(detail.details[0].result);await settle();assert.equal(detail.current().valueDB,'PART-SECOND');
  assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'PROJECT-CODE');
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('CLEAR')]);await settle();
  detail.autos[0].selectedItems=undefined;detail.details[2].resolve(detail.details[2].result);await settle();
@@ -163,6 +164,12 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  detail.cleanup();assert.equal(detail.session.modelSearchLoading,false);
  const eco=fixture({policy:'sdxECO'});eco.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();
  eco.searches[0].in_apps_callback([record('ECO')]);await settle();
- assert.equal(eco.current().valueDB,'ECO');assert.equal(eco.representative.sdxECModelStep.valueDB,'');eco.cleanup();
+ assert.equal(eco.current().valueDB,'PART-ECO');assert.equal(eco.representative.sdxECModelStep.valueDB,'');eco.cleanup();
+ const noPart=fixture({noPartNumber:true});
+ noPart.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();
+ noPart.searches[0].in_apps_callback([record('BUS-ONLY')]);await settle();
+ assert.equal(noPart.current().valueDB,'');
+ assert.equal(noPart.session.modelSearchSelection,null);
+ noPart.cleanup();
  console.log('PASS: OOTB selection-only autocomplete + fixed-type chooser, optional empty value, query invalidation, typed/free/late result rejection, scope propagation, remount/cleanup, core failure isolation and bundle retry');
 })().catch(error=>{console.error(error);process.exitCode=1;});
