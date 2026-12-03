@@ -1742,8 +1742,10 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         function message(text) { if (mounted) mounted.error.textContent = text; }
         function write(value, name) {
             var current = fieldModel(name);
-            if (!toolkit || !current || (name && read(current, "name") !== name) ||
-                    read(current, "readOnly") || read(current, "isReadOnly") === true || read(current, "visible") === false) return false;
+            if (!toolkit || !current || read(current, "visible") === false) return false;
+            // Named writes are the five values derived from a confirmed model selection.
+            if (name ? read(current, "name") !== name :
+                    (read(current, "readOnly") || read(current, "isReadOnly") === true)) return false;
             if (read(current, "valueDB") === value && read(current, "value") === value) return false;
             var updated = new toolkit.AttributeModel(current);
             updated.set("value", value); updated.set("valueDB", value);
@@ -1752,15 +1754,19 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             return true;
         }
         function fillRepresentativeFields(attributes) {
-            if (session.createPolicy !== "sdxECR") return;
+            if (session.createPolicy !== "sdxECR") return false;
             var model = facet.listview.propModel;
-            var applied = model.sdxECCAModelAutoValues || new Map();
+            var applied = model.sdxECCAModelAutoValues || new Map(), redraw = false;
             Object.keys(REPRESENTATIVE_FIELDS).forEach(function (source) {
                 var name = REPRESENTATIVE_FIELDS[source], value = attributes[source];
                 if (Array.isArray(value) && value.length === 1) value = value[0];
-                if (typeof value === "string" && write(value, name)) applied.set(name, value);
+                if (typeof value !== "string" || !write(value, name)) return;
+                applied.set(name, value);
+                var field = fieldModel(name);
+                redraw = redraw || !!read(field, "readOnly") || read(field, "isReadOnly") === true;
             });
             model.sdxECCAModelAutoValues = applied;
+            return redraw;
         }
         function forget() {
             detailNumber++; session.modelSearchLoading = false;
@@ -1814,8 +1820,10 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
                 record = Object.assign({}, record, {name: details.name, attributes: details.attributes, partNumber: partNumber});
                 session.modelSearchSelection = {id: record.id, type: MODEL_TYPE, value: partNumber, context: context, record: record};
                 session.modelSearchLoading = false;
-                fillRepresentativeFields(record.attributes);
-                write(partNumber); syncNode(record); message("");
+                var redraw = fillRepresentativeFields(record.attributes);
+                write(partNumber);
+                if (redraw) facet.listview.refresh();
+                syncNode(record); message("");
             }).catch(function (error) {
                 if (stale()) return;
                 forget(); syncNode(null); message(error.message || "모델 속성을 조회하지 못했습니다.");

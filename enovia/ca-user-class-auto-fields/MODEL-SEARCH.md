@@ -99,7 +99,7 @@ SecurityContext를 요청의 login 범위에 전달합니다. 돋보기는 기�
 | `sdxMbomReferenceExt.sdxMRealPartNo` | `sdxModelProjectName` |
 | `sdxMbomReferenceExt.sdxMPartReleaseAdmin` | `sdxECModelProjectCode` |
 
-자동 입력은 생성창에서 표시되고 편집 가능한 필드에 적용하며, 한 필드에 여러 원본 값이 반환되면 임의로 합치지 않습니다.
+자동 입력은 생성창에서 표시되는 필드에 적용합니다. 읽기 전용 필드는 편집 제한을 유지한 채 값을 표시하고 생성 요청에 포함합니다. 한 필드에 여러 원본 값이 반환되면 임의로 합치지 않습니다.
 모델 선택이 해제되면 해당 모델에서 자동으로 들어온 값은 비웁니다. 그 뒤 사용자가 직접 편집한 값은 보존합니다.
 조회 중에는 저장을 막고, 조회 실패 시 선택을 비웁니다. 다른 선택/입력 변경/문맥 전환/
 창 종료/재렌더링 후 도착한 이전 응답은 적용하지 않습니다.
