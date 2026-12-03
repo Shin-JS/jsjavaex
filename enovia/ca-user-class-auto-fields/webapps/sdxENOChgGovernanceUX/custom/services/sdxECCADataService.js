@@ -319,7 +319,35 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControlService", [
         if (policy !== undefined && (typeof policy !== "string" || !/^[A-Za-z0-9_]{3,128}$/.test(policy))) {
             return Promise.reject(new Error("속성 제어 조회 policy를 확인해 주세요."));
         }
+        var query = "?state=" + encodeURIComponent(state);
+        if (policy !== undefined) query += "&policy=" + encodeURIComponent(policy);
+        if (request.organizationCode !== undefined) query += "&organizationCode=" + encodeURIComponent(organization);
+        return get(request, url + query, function (response) {
+            return parse(response, state, organization);
+        }, "속성 제어 설정");
+    }
+
+    function readObjectContext(request) {
+        if (typeof request.id !== "string" || !/^[A-Za-z0-9.-]{1,128}$/.test(request.id) ||
+                !request.securityContext || !request.tenant) {
+            return Promise.reject(new Error("선택한 CA의 ID·권한 문맥을 확인해 주세요."));
+        }
+        var path = "/resources/v1/modeler/sdxECCA/attributes/context/" + encodeURIComponent(request.id);
+        return get(request, path, function (response) {
+            if (typeof response === "string") response = JSON.parse(response);
+            if (!response || response.success !== true || response.id !== request.id ||
+                    !["type", "policy", "current", "organization"].every(function (key) {
+                        return typeof response[key] === "string";
+                    }) || !response.type) {
+                throw new Error("선택한 CA의 정책·상태·사업부 조회 응답을 확인해 주세요.");
+            }
+            return response;
+        }, "선택한 CA의 정책·상태·사업부");
+    }
+
+    function get(request, path, convert, label) {
         function closed() { return request.isCancelled && request.isCancelled(); }
+        if (closed()) return Promise.resolve(null);
         return new Promise(function (resolve, reject) {
             Compass.getServiceUrl({serviceName: "3DSpace", platformId: request.tenant,
                 onComplete: function (result) {
@@ -334,22 +362,19 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControlService", [
         }).then(function (base) {
             if (closed()) return null;
             return new Promise(function (resolve, reject) {
-                var query = "?state=" + encodeURIComponent(state);
-                if (policy !== undefined) query += "&policy=" + encodeURIComponent(policy);
-                if (request.organizationCode !== undefined) query += "&organizationCode=" + encodeURIComponent(organization);
-                WAFData.authenticatedRequest(base + url + query, {method: "GET", type: "json", timeout: 10000,
+                WAFData.authenticatedRequest(base + path, {method: "GET", type: "json", timeout: 10000,
                     proxy: "passport", authentication: "passport",
                     headers: {Accept: "application/json", SecurityContext: encodeURIComponent(request.securityContext)},
                     onComplete: function (response) {
-                        try { resolve(closed() ? null : parse(response, state, organization)); } catch (error) { reject(error); }
+                        try { resolve(closed() ? null : convert(response)); } catch (error) { reject(error); }
                     },
-                    onFailure: function () { reject(new Error("속성 제어 설정 조회에 실패했습니다.")); },
-                    onTimeout: function () { reject(new Error("속성 제어 설정 조회 시간이 초과되었습니다.")); }
+                    onFailure: function () { reject(new Error(label + " 조회에 실패했습니다.")); },
+                    onTimeout: function () { reject(new Error(label + " 조회 시간이 초과되었습니다.")); }
                 });
             });
         });
     }
-    return {read: read};
+    return {read: read, readObjectContext: readObjectContext};
 });
 
 // S5. sdxECCAModelSearchService
