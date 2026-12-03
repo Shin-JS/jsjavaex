@@ -6,9 +6,14 @@ const path = require('node:path');
 process.on('uncaughtException', error=>{console.error(error.stack);process.exitCode=1;});
 const definitions = new Map();
 const services = {getWidgetValue(){}, setWidgetValue(){}, getTenantID:()=> 'OnPremise'};
+function clone(value) {
+ if (Array.isArray(value)) return value.map(clone);
+ if (!value || typeof value !== 'object') return value;
+ return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]));
+}
 const globals = {window:{top:{performance:{mark(){}}}}, UWA:{
  is:(v,t)=>t===undefined ? v!==undefined && v!==null : typeof v===t,
- clone:v=>structuredClone(v)
+ clone
 }, define(id,deps,factory){definitions.set(id,{deps:Array.from(deps),factory});},
  require(){}, console, setTimeout};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),globals);
@@ -422,6 +427,92 @@ async function flush(){await new Promise(setImmediate);}
  multi._buildFromResponse=()=>({modifyAccess:false,allAttributeAreRO:true,oneSuccess:false});await load(multi);
  assert.deepEqual(requests,[],'다른 타입·명시적 표시 없는 창·병합 모델은 제어 조회 없음');
 
+ function selection() {
+  const c = controller(), objects = {A: makeModel('A'), B: makeModel('B')};
+  c.model = Object.assign(makeModel('selection'), {
+   isMergedModel: () => true,
+   getMergingModels: () => objects,
+   getMergedModelIds: () => Object.keys(objects)
+  });
+  const response = row();
+  response.transactionid = 'selection';
+  const entry = response.results[0];
+  entry.ids = ['A', 'B'];
+  entry.type = {A:'sdxECChangeAction', B:'sdxECChangeAction'};
+  entry.current = {A:'ECR_CREATE', B:'ECO_CREATE'};
+  entry.policy = {A:'sdxECR', B:'sdxECO'};
+  entry.sdxECOrganization = {A:'MX', B:'NW'};
+  ['data', 'basicData', 'groupData'].forEach(key => entry[key].forEach(field => {
+   field.value = field.valueDB = {A:'existing', B:''};
+  }));
+  return {c, response, objects};
+ }
+ const bulk = selection();
+ requestScopes = [];
+ read = request => {
+  const result = rules();
+  if (request.organizationCode === 'MX') {
+   result.set('Both', {...result.get('Both'), mandatory:false, mandatoryCheck:false});
+  } else {
+   result.delete('Optional');
+   result.set('Icon', {...result.get('Icon'), edit:false});
+   result.set('Both', {...result.get('Both'), order:5});
+  }
+  return Promise.resolve(result);
+ };
+ await load(bulk.c, bulk.response);
+ assert.deepEqual(requestScopes.map(r => [r.state, r.policy, r.organizationCode]),
+  [['ECR_CREATE','sdxECR','MX'], ['ECO_CREATE','sdxECO','NW']]);
+ assert.equal(find(bulk.c,'Optional').get('visible'),false);
+ assert.equal(find(bulk.c,'Icon').get('readOnly'),true);
+ assert.equal(find(bulk.c,'Both').get('visible'),true);
+ assert.deepEqual(bulk.c.notifs, []);
+ assert.match(find(bulk.c,'Both').get('positionUI'), /^1-1-5-/);
+ bulk.c.editPropertiesUI._switchEditionMode();
+ assert.equal(bulk.c.editPropertiesUI.validateModel(),false,'두 번째 CA의 빈 필수값도 검사');
+ assert.match(bulk.c.notifs.at(-1), /Both/);
+ const beforeBulkSave = saved;
+ bulk.c.onSave();await flush();
+ assert.equal(saved,beforeBulkSave);
+ for (const name of ['Both','Check']) {
+  const field = bulk.objects.B.get(find(bulk.c,name).getIdentifier());
+  field.set('valueDB','changed');
+ }
+ // 첫 번째 CA에서 Both는 선택값이므로 비어 있어도 두 번째 CA의 필수 확인을 통과합니다.
+ bulk.objects.A.get(find(bulk.c,'Both').getIdentifier()).set('valueDB','');
+ assert.equal(bulk.c.editPropertiesUI.validateModel(),true);
+ bulk.c.onSave();await flush();
+ assert.equal(saved,beforeBulkSave+1);
+
+ const same = selection();
+ Object.assign(same.response.results[0], {type:'sdxECChangeAction', current:'ECR_CREATE',
+  policy:'sdxECR', sdxECOrganization:'MX'});
+ requests = [];
+ await load(same.c, same.response);
+ assert.deepEqual(requests,['ECR_CREATE'],'동일한 정책·상태·사업부의 규칙 재사용');
+
+ const incomplete = selection();
+ delete incomplete.response.results[0].sdxECOrganization.B;
+ const infoBeforeBulk = changeActionInfo;
+ const infoIds = [];
+ changeActionInfo = id => {
+  infoIds.push(id);
+  return Promise.resolve({data:[{type:'sdxECChangeAction', sdxECOrganization:'NW'}]});
+ };
+ requestScopes = [];
+ await load(incomplete.c, incomplete.response);
+ assert.deepEqual(infoIds,['B'],'병합 응답에서 빠진 사업부는 해당 객체만 보완');
+ assert.deepEqual(requestScopes.map(r => r.organizationCode),['MX','NW']);
+ changeActionInfo = infoBeforeBulk;
+
+ const failedBulk = selection();
+ read = request => request.organizationCode === 'NW' ?
+  Promise.reject(Error('NW control query failed')) : Promise.resolve(rules());
+ await load(failedBulk.c, failedBulk.response);
+ assert.equal(failedBulk.c.builds,0);
+ assert.equal(failedBulk.c._sdxPending,true);
+ assert.match(failedBulk.c.notifs.at(-1), /NW control query failed/);
+
  let resolve;requests=[];read=()=>new Promise(r=>{resolve=r;});
  const late=controller();const pending=load(late);await flush();late.model=makeModel('B');resolve(rules());await pending;
  assert.equal(late.builds,0,'객체 전환 뒤 이전 응답 미적용');
@@ -429,6 +520,6 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(contextChange.builds,0,'권한 문맥 변경 뒤 이전 응답 미적용');
  const dead=controller();const pending3=load(dead);await flush();dead.destroyComponent();resolve(rules());await pending3;
  assert.equal(dead.builds,0);assert.equal(destroyed,1);
- console.log('PASS: 2026 OOTB facet options, response/model conversion, permission preservation, all four mandatory combinations, OOTB validation/save, empty-only fallback, other-task isolation, stale responses and cleanup');
+ console.log('PASS: 2026 OOTB single and merged response conversion, per-object required validation and save, permission preservation, empty-only fallback, stale responses and cleanup');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
