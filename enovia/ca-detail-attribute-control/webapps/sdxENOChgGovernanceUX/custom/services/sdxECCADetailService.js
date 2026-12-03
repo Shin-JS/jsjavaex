@@ -420,6 +420,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var self = this, ui = this.editPropertiesUI;
             // 이 인스턴스만 연결합니다. OOTB prototype은 변경하지 않습니다.
             var update = ui.updateTable, mode = ui._switchEditionMode, validate = ui.validateModel;
+            var updateSection = ui.updateFormSection;
             ui.updateTable = function () {
                 self._applyMandatory();
                 var result = update.apply(this, arguments);
@@ -437,10 +438,19 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             ui.validateModel = function () {
                 return validate.apply(this, arguments) && self._validateSelectionMandatory();
             };
+            if (typeof updateSection === "function") {
+                // OOTB can replace one field DOM node without rebuilding the table.
+                ui.updateFormSection = function () {
+                    var result = updateSection.apply(this, arguments);
+                    refreshModelSearch(self);
+                    return result;
+                };
+            }
             this._sdxRestoreUI = function () {
                 ui.updateTable = update;
                 ui._switchEditionMode = mode;
                 ui.validateModel = validate;
+                if (typeof updateSection === "function") ui.updateFormSection = updateSection;
             };
         },
 

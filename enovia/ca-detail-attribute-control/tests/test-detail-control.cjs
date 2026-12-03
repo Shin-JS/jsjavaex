@@ -140,6 +140,15 @@ function controller({enabled=true,types=['sdxECChangeAction']}={}){
   }organizers={default:{_forms:[{fields}]}};},
   initData(models){if(!models.length){organizers={};return;}this.updateTable();},
   getFormSection:()=>({getOrganizers:()=>organizers}),
+  updateFormSection(_, model) {
+   const fields = organizers.default._forms[0].fields;
+   const index = fields.findIndex(line => model.get(line._idAttr).get('name') === 'sdxECModel');
+   const previous = fields[index], target = element('div');
+   target.appendChild(element('input'));
+   fields.splice(index, 0, {...previous, target,
+    getContent:()=>({querySelector:selector=>selector==='.formValue'?target:previous.label})});
+   return target;
+  },
   _switchEditionMode(){if(!this.isReadOnly)this.editMode=!this.editMode;return true;},
   validateModel:()=>!validator.validateModels([c.model]),
   saveIsNeeded:()=>true
@@ -374,6 +383,13 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
  assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
  assert.equal(auto.destroyed,true);
+ searchController.editPropertiesUI._switchEditionMode();
+ assert.ok(target.children.some(child=>child.className==='sdxEccaDetailModelSearch'));
+ const rebuilt = searchController.editPropertiesUI.updateFormSection({},searchController.model);
+ assert.notEqual(rebuilt,target);
+ assert.equal(target.children.length,1,'교체된 행에서 검색 UI 정리');
+ assert.equal(rebuilt.children.filter(child=>child.className==='sdxEccaDetailModelSearch').length,1,
+  '부분 갱신으로 교체된 대표모델 행에 돋보기 재연결');
  const classified=controller();
  searchRow.results[0].data.push({name:'sdxECModelCCMAttr',nls:'대표모델',path:'sdxECModelCCMAttr',
   type:'string',value:'CLASSIFIED',valueDB:'CLASSIFIED',readOnly:false,UIPosition:2});
