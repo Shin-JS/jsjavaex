@@ -8,7 +8,6 @@ import jakarta.json.JsonObject;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
-import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.WebApplicationException;
@@ -23,64 +22,17 @@ import java.util.logging.Logger;
 import matrix.db.Context;
 import matrix.util.StringList;
 
-/** CA 속성 제어 객체와 상세 조회에 필요한 CA 정보를 현재 사용자 권한으로 읽습니다. */
+/** CA 등록창의 제어 객체만 현재 사용자 권한으로 조회합니다. Searchable은 사용하지 않습니다. */
 @Path("/attributes")
 public class SdxEccaAttributeService extends RestService {
     // 등록창 속성 제어 기준정보 타입입니다.
     private static final String CONTROL_TYPE = "sdxECAttributeControl";
-    private static final String CA_ORGANIZATION = "attribute[sdxECOrganization]";
     private static final String[] FIELDS = {
         "sdxECAttributeName", "sdxECAttributeOrder", "sdxECAttributeOrganization",
         "sdxECAttributeState", "sdxECAttributeRead", "sdxECAttributeEdit",
         "sdxECAttributeMandatory", "sdxECAttributeMandatoryCheck"
     };
     private static final Logger LOG = Logger.getLogger(SdxEccaAttributeService.class.getName());
-
-    @GET
-    @Path("/context/{objectId}")
-    @Produces("application/json")
-    public Response readObjectContext(@jakarta.ws.rs.core.Context HttpServletRequest request,
-            @PathParam("objectId") String objectId) {
-        Context context = null;
-        try {
-            context = getAuthenticatedContext(request, true);
-            if (context == null) return error(401, "LOGIN_REQUIRED");
-            if (objectId == null || !objectId.matches("[A-Za-z0-9.-]{1,128}")) {
-                return error(400, "INVALID_OBJECT_ID");
-            }
-            StringList selects = new StringList();
-            selects.add("type");
-            selects.add("policy");
-            selects.add("current");
-            selects.add(CA_ORGANIZATION);
-            selects.add("current.access[read]");
-            Map<?, ?> info = DomainObject.newInstance(context, objectId).getInfo(context, selects);
-            if (!"true".equalsIgnoreCase(String.valueOf(info.get("current.access[read]")))) {
-                return error(403, "OBJECT_READ_DENIED");
-            }
-            return Response.ok(Json.createObjectBuilder().add("success", true).add("id", objectId)
-                .add("type", scalar(info, "type")).add("policy", scalar(info, "policy"))
-                .add("current", scalar(info, "current")).add("organization", scalar(info, CA_ORGANIZATION))
-                .build().toString(), "application/json").header("Cache-Control", "no-store").build();
-        } catch (WebApplicationException exception) {
-            return error(exception.getResponse().getStatus(), "AUTHENTICATION_FAILED");
-        } catch (Exception exception) {
-            LOG.log(Level.WARNING, "[sdxECCA] Object control context query failed", exception);
-            return error(500, "OBJECT_CONTROL_CONTEXT_QUERY_FAILED");
-        } finally {
-            if (context != null) {
-                try { context.shutdown(); }
-                catch (Exception exception) { LOG.log(Level.WARNING, "[sdxECCA] Context shutdown failed", exception); }
-            }
-        }
-    }
-
-    private static String scalar(Map<?, ?> info, String name) {
-        Object value = info.get(name);
-        if (value == null) return "";
-        if (!(value instanceof String)) throw new IllegalArgumentException("Non-scalar object field: " + name);
-        return ((String) value).trim();
-    }
 
     @GET
     @Path("/control")
