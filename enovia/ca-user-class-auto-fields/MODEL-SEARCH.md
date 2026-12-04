@@ -96,7 +96,7 @@ SecurityContext를 요청의 login 범위에 전달합니다. 돋보기는 기�
 | `sdxMbomReferenceExt.sdxMPartPlantOrigin` | `sdxECModelStep` |
 | `sdxMbomReferenceExt.sdxMPartSpec` | `sdxECModelCategory` |
 | `sdxMbomReferenceExt.sdxMTempPartNo` | `sdxECModelProduct` |
-| `sdxMbomReferenceExt.sdxMRealPartNo` | `sdxModelProjectName` |
+| `sdxMbomReferenceExt.sdxMRealPartNo` | `sdxECModelProjectName` |
 | `sdxMbomReferenceExt.sdxMPartReleaseAdmin` | `sdxECModelProjectCode` |
 
 자동 입력은 생성창에서 표시되는 필드에 적용합니다. 읽기 전용 필드는 편집 제한을 유지한 채 값을 표시하고 생성 요청에 포함합니다. 한 필드에 여러 원본 값이 반환되면 임의로 합치지 않습니다.

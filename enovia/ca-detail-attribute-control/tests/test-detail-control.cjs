@@ -355,7 +355,7 @@ async function flush(){await new Promise(setImmediate);}
   sdxECModelStep:'DEVELOPMENT',
   sdxECModelCategoryCCMAttr:'CATEGORY',
   sdxECModelProduct:'PRODUCT',
-  sdxModelProjectName:'PROJECT',
+  sdxECModelProjectName:'PROJECT',
   sdxECModelProjectCode:'CODE'
  };
  Object.keys(representativeFields).forEach(name => {
