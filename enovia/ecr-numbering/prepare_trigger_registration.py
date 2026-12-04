@@ -28,7 +28,7 @@ def render(target_type, program, existing_input, sequence):
 # This does not insert/compile the JPO or deploy its Java dependencies.
 # Existing effective Modify Attribute Action manager input is preserved below.
 # Remove the old numbering rule from the Create Action chain during deployment.
-add bus "eService Trigger Program Parameters" "TypesdxECChangeActionModifyAttributeActionEcrNumber" "EcrNumbering" policy "eService Trigger Program Policy" vault "eService Administration" owner "creator" "eService Program Name" "sdxEcrNumbering" "eService Method Name" "createAction" "eService Sequence Number" "''' + str(sequence) + '''" "eService Program Argument 1" "${OBJECTID}" "eService Program Argument 2" "${ATTRNAME}" "eService Error Type" "Error";
+add bus "eService Trigger Program Parameters" "TypesdxECChangeActionModifyAttributeActionEcrNumber" "EcrNumbering" policy "eService Trigger Program Policy" vault "eService Administration" owner "creator" "eService Program Name" "sdxEcrNumbering" "eService Method Name" "createECRTriggerTest" "eService Sequence Number" "''' + str(sequence) + '''" "eService Program Argument 1" "${OBJECTID}" "eService Program Argument 2" "${ATTRNAME}" "eService Error Type" "Error";
 promote bus "eService Trigger Program Parameters" "TypesdxECChangeActionModifyAttributeActionEcrNumber" "EcrNumbering";
 modify type ''' + quoted(target_type) + ''' add trigger modifyattribute action emxTriggerManager input ''' + quoted(combined) + ''';
 '''

@@ -12,7 +12,7 @@ R2026x GD의 `ENONewAttributesImpl.setModifiedAttributesOnCreateParameters()`는
 호출자의 쓰기 트랜잭션이 있으면 이름 변경도 그 안에서 수행합니다.
 사업부 입력은 동일한 생성 요청의 `sdxECOrganization`에도 기존과 같이 저장됩니다.
 
-- 기존 `sdxEcrNumbering.createAction` 등록과 Argument 1 `${OBJECTID}`를 사용합니다. Execute Deferred는 끕니다.
+- 프로그램 `sdxEcrNumbering`, 메서드 `createECRTriggerTest`, Argument 1 `${OBJECTID}`로 등록합니다. 기존 Method Name이 `createAction`이면 JPO 배포와 함께 변경합니다. Execute Deferred는 끕니다.
 - 커스텀 위젯보다 먼저 JPO를 갱신합니다. 임시 이름 없이 들어오는 기존 호출은 저장된 `sdxECOrganization`을 사용합니다.
 - 이전 RPE 버전을 로컬에서 적용했다면 생성 어댑터의 RPE 추가분을 되돌립니다.
   Modify Attribute Action을 별도로 시험했다면 채번 연결을 기존 Create Action으로 복원합니다.
@@ -57,7 +57,7 @@ payload의 policy를 대신 변경하지 않습니다.
 1. 현재 타입과 부모 타입의 `create action`, `modifyattribute action` 프로그램과 전체 Input을 확인하고 보관합니다.
 2. `jpo/sdxEcrNumbering_mxJPO.java`를 기존 프로그램 이름 `sdxEcrNumbering`으로 등록하고 컴파일합니다.
 3. 기존 Create Action 체인에서 **기존 커스텀 채번 항목만** 빼고 나머지 OOTB 및 커스텀 항목을 보존합니다.
-4. Modify Attribute Action 체인에 `sdxEcrNumbering.createAction` 호출을 추가합니다.
+4. Modify Attribute Action 체인에 `sdxEcrNumbering.createECRTriggerTest` 호출을 추가합니다.
    Trigger Program Parameters의 Argument 1은 `${OBJECTID}`, Argument 2는 `${ATTRNAME}`입니다.
    Execute Deferred는 끕니다. `prepare_trigger_registration.py`로 MQL 초안을 생성할 수 있습니다.
    기존 유효 체인이 `emxTriggerManager`이면 전체 Input을 보존합니다. 직접 연결된 다른 프로그램이면 기존 호출도 보존하도록 연결합니다.

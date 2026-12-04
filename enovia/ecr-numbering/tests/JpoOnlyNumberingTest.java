@@ -69,7 +69,7 @@ public class JpoOnlyNumberingTest {
         void run(String... eventArgs) throws Exception {
             install();
             String[] args = eventArgs.length == 0 ? new String[]{"own-id"} : eventArgs;
-            new sdxEcrNumbering_mxJPO(context, null).createAction(context, args);
+            new sdxEcrNumbering_mxJPO(context, null).createECRTriggerTest(context, args);
         }
     }
     static Fixture fixture(String policy) { Fixture f = new Fixture(); f.policy = policy; return f; }
@@ -117,6 +117,18 @@ public class JpoOnlyNumberingTest {
             check(f.context.committedTransactions == 0);
             check(f.context.transactionType == Context.TRANSACTION_TYPE_INACTIVE);
         }
+        Fixture alreadyNumbered = fixture("sdxECR");
+        alreadyNumbered.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
+        alreadyNumbered.name = alreadyNumbered.prefix() + "0001";
+        alreadyNumbered.run();
+        check(alreadyNumbered.renames == 0 && alreadyNumbered.context.committedTransactions == 1);
+
+        Fixture otherType = new Fixture();
+        otherType.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
+        otherType.type = "Change Action";
+        otherType.run();
+        check(otherType.renames == 0 && otherType.context.committedTransactions == 1);
+
         for (int state : new int[]{Context.TRANSACTION_TYPE_READ, Context.TRANSACTION_TYPE_ABORTING}) {
             Fixture f = new Fixture();
             f.context.transactionType = state;
@@ -164,7 +176,7 @@ public class JpoOnlyNumberingTest {
             for (String[] badArgs : new String[][]{null, {}, {"own-id", ""}, {"own-id", "${ATTRNAME}"},
                     {"own-id", "sdxECOrganization", "extra"}, {"${OBJECTID}"}, {""}}) {
                 try {
-                    new sdxEcrNumbering_mxJPO(f.context, null).createAction(f.context, badArgs);
+                    new sdxEcrNumbering_mxJPO(f.context, null).createECRTriggerTest(f.context, badArgs);
                     throw new AssertionError("Expected valid resolved trigger arguments");
                 } catch (IllegalArgumentException expected) { }
             }
@@ -180,8 +192,7 @@ public class JpoOnlyNumberingTest {
         f.run("own-id", "sdxECReason"); check(f.renames == 0);
         checkCreateActionOrganization();
         checkTransactionOwnership();
-        check(java.util.Arrays.stream(sdxEcrNumbering_mxJPO.class.getDeclaredMethods())
-                .filter(method -> java.lang.reflect.Modifier.isPublic(method.getModifiers())).count() == 1);
+        check(sdxEcrNumbering_mxJPO.class.getDeclaredMethods().length == 1);
         System.out.println("ECR/ECO JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
     }
 }
