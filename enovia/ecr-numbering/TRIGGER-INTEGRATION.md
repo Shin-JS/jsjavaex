@@ -9,7 +9,7 @@ R2026x GD의 `ENONewAttributesImpl.setModifiedAttributesOnCreateParameters()`는
 `internalAttributes`의 `basicAttribute: true`인 `name`을 `CreateParameters.setName()`으로 넘깁니다.
 
 즉시 실행 Create Action은 객체 ID로 임시 이름을 읽고 `ECR-N…` 또는 `ECO-N…` 같은 최종 번호로 이름을 바꿉니다.
-호출자의 쓰기 트랜잭션이 있으면 이름 변경도 그 안에서 수행합니다.
+JPO는 진입 시 Java Context가 UPDATE 상태인지 강제하지 않고 MQL 이름 변경 명령을 실행합니다.
 사업부 입력은 동일한 생성 요청의 `sdxECOrganization`에도 기존과 같이 저장됩니다.
 
 - 프로그램 `sdxEcrNumbering`, 메서드 `createECRTriggerTest`, Argument 1 `${OBJECTID}`로 등록합니다. 기존 Method Name이 `createAction`이면 JPO 배포와 함께 변경합니다. Execute Deferred는 끕니다.
@@ -38,16 +38,14 @@ payload의 policy를 대신 변경하지 않습니다.
 3. Create Action은 형식이 유효한 임시 이름에서 사업부를 확인합니다. 기존 형식의 호출과 Modify Attribute Action은
    객체의 `sdxECOrganization`을 조회합니다. 유효한 사업부를 확인한 뒤 한국 날짜를 한 번 확정합니다.
 4. temp query bus로 해당 접두어·사업부·날짜의 기존 name들을 조회하고 최대 순번 + 1을 계산합니다.
-5. `DomainObject.newInstance(context, objectId)`로 객체를 얻고 `setName(context, candidate)`로 이름을 변경합니다.
-   번호 최대값 조회와 충돌 확인에만 `ContextUtil.pushContext`를 사용합니다.
-   조회가 끝나면 실행 컨텍스트를 복원하므로 이름 변경에는 기존 changename 권한이 적용됩니다.
+5. `ContextUtil.pushContext` 범위에서 `MQLCommand.exec`의 `modify bus $1 name $2`로 이름을 변경합니다.
+   번호 최대값 조회와 충돌 확인에도 권한을 올리며, 각 작업은 `finally`에서 실행 컨텍스트를 복원합니다.
 6. 변경 실패 시 트랜잭션이 update 상태인지, 자기 이름이 원래대로인지,
    동일 type/name/revision을 가진 다른 객체가 실제 조회되는지 확인합니다.
    세 조건을 모두 만족할 때만 최대번호를 다시 조회하고 다음 후보로 재시도합니다(최대 100회).
 7. 성공 후 실제 name을 재조회합니다. changename 트리거가 이름을 바꿨으면 실패합니다.
-8. 기존 쓰기 트랜잭션의 commit/abort는 원래 호출자가 수행합니다.
-   객체 ID 한 개로 들어오는 Create Action에서 활성 트랜잭션이 없으면, JPO가 채번용 쓰기 트랜잭션을 열어 성공 시 commit하고 실패 시 abort합니다.
-   이 경우 생성과 이름 변경의 롤백 범위는 별개입니다. 읽기 전용 또는 롤백 중인 트랜잭션에서는 채번하지 않습니다.
+8. JPO는 트랜잭션을 직접 시작하거나 commit/abort하지 않습니다. 명령 실행 결과와 최종 객체 이름으로 채번 성공 여부를 판단합니다.
+   이름 변경이 암묵적 트랜잭션으로 처리되는 경우 생성과 이름 변경의 롤백 범위는 같다고 가정하지 않습니다.
 
 조회 실패·권한 오류를 0001로 취급하지 않으며, 확인 불가능한 충돌이나 중단된 트랜잭션은 원래 예외를 전달합니다.
 서로 다른 생성 객체를 lockForUpdate하거나 JVM synchronized를 쓰는 것으로 서버 간 채번을 직렬화했다고 주장하지 않습니다.
