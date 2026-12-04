@@ -10,16 +10,13 @@ import java.time.format.ResolverStyle;
 import java.util.Arrays;
 import java.util.Locale;
 
-/** Number the object in the caller's update transaction. */
+/** Number the object using an update transaction. */
 public class sdxEcrNumbering_mxJPO {
+    private static final String ORGANIZATION_ATTRIBUTE = "sdxECOrganization";
+
     public sdxEcrNumbering_mxJPO(Context context, String[] args) { }
 
     public int createAction(Context context, String[] args) throws Exception {
-        final String targetType = "sdxECChangeAction";
-        final String organizationAttribute = "sdxECOrganization";
-        final int maxOrdinal = 9999 + 26 * 999;
-        final int maxAttempts = 100;
-
         if (args == null || args.length < 1 || args.length > 2 || args[0] == null
                 || args[0].trim().isEmpty() || args[0].contains("${")) {
             throw new IllegalArgumentException("Pass the resolved object ID and, for the trigger, the attribute name");
@@ -28,11 +25,40 @@ public class sdxEcrNumbering_mxJPO {
             if (args[1] == null || args[1].trim().isEmpty() || args[1].contains("${")) {
                 throw new IllegalArgumentException("Pass the resolved ${ATTRNAME} argument");
             }
-            if (!organizationAttribute.equals(args[1])) return 0;
+            if (!ORGANIZATION_ATTRIBUTE.equals(args[1])) return 0;
         }
-        if (context.getTransactionType() != Context.TRANSACTION_TYPE_UPDATE) {
-            throw new IllegalStateException("Requires the caller's active update transaction");
+        int transactionType = context.getTransactionType();
+        if (transactionType == Context.TRANSACTION_TYPE_UPDATE) {
+            return numberObject(context, args);
         }
+        if (transactionType != Context.TRANSACTION_TYPE_INACTIVE || args.length != 1) {
+            throw new IllegalStateException("Cannot number the object in transaction state " + transactionType);
+        }
+
+        // Create Action can manage its own rename when no caller transaction is active.
+        ContextUtil.startTransaction(context, true);
+        try {
+            int result = numberObject(context, args);
+            if (!context.commitWithCheck()) {
+                throw new IllegalStateException("Could not commit ECR/ECO numbering");
+            }
+            return result;
+        } catch (Exception | Error failure) {
+            try {
+                if (context.getTransactionType() != Context.TRANSACTION_TYPE_INACTIVE) {
+                    ContextUtil.abortTransaction(context);
+                }
+            } catch (Exception rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private int numberObject(Context context, String[] args) throws Exception {
+        final String targetType = "sdxECChangeAction";
+        final int maxOrdinal = 9999 + 26 * 999;
+        final int maxAttempts = 100;
         String objectId = args[0].trim();
 
         // Read separately to preserve empty revisions and avoid delimiter ambiguity.
@@ -86,7 +112,7 @@ public class sdxEcrNumbering_mxJPO {
             division = originalName.split("-", 4)[2];
         } else {
             division = MQLCommand.exec(context, "print bus $1 select $2 dump",
-                    Arrays.asList(objectId, "attribute[" + organizationAttribute + "]"));
+                    Arrays.asList(objectId, "attribute[" + ORGANIZATION_ATTRIBUTE + "]"));
         }
         if (division == null || division.trim().isEmpty() || "-".equals(division.trim())) {
             throw new IllegalStateException("Missing sdxECOrganization for " + objectId);
