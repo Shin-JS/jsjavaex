@@ -8,8 +8,8 @@
 R2026x GD의 `ENONewAttributesImpl.setModifiedAttributesOnCreateParameters()`는
 `internalAttributes`의 `basicAttribute: true`인 `name`을 `CreateParameters.setName()`으로 넘깁니다.
 
-즉시 실행 Create Action은 객체 ID로 임시 이름을 읽고 같은 트랜잭션에서
-`ECR-N…` 또는 `ECO-N…` 같은 최종 번호로 이름을 바꿉니다.
+즉시 실행 Create Action은 객체 ID로 임시 이름을 읽고 `ECR-N…` 또는 `ECO-N…` 같은 최종 번호로 이름을 바꿉니다.
+호출자의 쓰기 트랜잭션이 있으면 이름 변경도 그 안에서 수행합니다.
 사업부 입력은 동일한 생성 요청의 `sdxECOrganization`에도 기존과 같이 저장됩니다.
 
 - 기존 `sdxEcrNumbering.createAction` 등록과 Argument 1 `${OBJECTID}`를 사용합니다. Execute Deferred는 끕니다.
@@ -45,7 +45,9 @@ payload의 policy를 대신 변경하지 않습니다.
    동일 type/name/revision을 가진 다른 객체가 실제 조회되는지 확인합니다.
    세 조건을 모두 만족할 때만 최대번호를 다시 조회하고 다음 후보로 재시도합니다(최대 100회).
 7. 성공 후 실제 name을 재조회합니다. changename 트리거가 이름을 바꿨으면 실패합니다.
-8. 전체 commit/abort는 원래 생성 서비스가 수행합니다. 이 JPO는 트랜잭션을 새로 열거나 commit/abort하지 않습니다.
+8. 기존 쓰기 트랜잭션의 commit/abort는 원래 호출자가 수행합니다.
+   객체 ID 한 개로 들어오는 Create Action에서 활성 트랜잭션이 없으면, JPO가 채번용 쓰기 트랜잭션을 열어 성공 시 commit하고 실패 시 abort합니다.
+   이 경우 생성과 이름 변경의 롤백 범위는 별개입니다. 읽기 전용 또는 롤백 중인 트랜잭션에서는 채번하지 않습니다.
 
 조회 실패·권한 오류를 0001로 취급하지 않으며, 확인 불가능한 충돌이나 중단된 트랜잭션은 원래 예외를 전달합니다.
 서로 다른 생성 객체를 lockForUpdate하거나 JVM synchronized를 쓰는 것으로 서버 간 채번을 직렬화했다고 주장하지 않습니다.

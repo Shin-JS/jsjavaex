@@ -94,6 +94,38 @@ public class JpoOnlyNumberingTest {
             check(f.renames == 0);
         }
     }
+
+    static void checkTransactionOwnership() throws Exception {
+        for (String policy : new String[]{"sdxECR", "sdxECO"}) {
+            Fixture f = fixture(policy);
+            f.run();
+            check(f.context.startedTransactions == 0 && f.context.committedTransactions == 0);
+            check(f.context.transactionType == Context.TRANSACTION_TYPE_UPDATE);
+
+            f = fixture(policy);
+            f.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
+            f.run();
+            check(f.name.equals(f.prefix() + "0001"));
+            check(f.context.startedTransactions == 1 && f.context.committedTransactions == 1);
+            check(f.context.transactionType == Context.TRANSACTION_TYPE_INACTIVE);
+
+            f = fixture(policy);
+            f.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
+            f.permissionFailure = true;
+            fails(f);
+            check(f.context.startedTransactions == 1 && f.context.abortedTransactions == 1);
+            check(f.context.committedTransactions == 0);
+            check(f.context.transactionType == Context.TRANSACTION_TYPE_INACTIVE);
+        }
+        for (int state : new int[]{Context.TRANSACTION_TYPE_READ, Context.TRANSACTION_TYPE_ABORTING}) {
+            Fixture f = new Fixture();
+            f.context.transactionType = state;
+            fails(f);
+            check(f.renames == 0 && f.context.transactionType == state);
+            check(f.context.startedTransactions == 0 && f.context.abortedTransactions == 0);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         for (String policy : new String[]{"sdxECR", "sdxECO"}) {
             String kind = policy.substring(3), prefix = kind + "-W" + DAY;
@@ -147,7 +179,9 @@ public class JpoOnlyNumberingTest {
         f = new Fixture(); f.organization = null;
         f.run("own-id", "sdxECReason"); check(f.renames == 0);
         checkCreateActionOrganization();
-        check(sdxEcrNumbering_mxJPO.class.getDeclaredMethods().length == 1);
+        checkTransactionOwnership();
+        check(java.util.Arrays.stream(sdxEcrNumbering_mxJPO.class.getDeclaredMethods())
+                .filter(method -> java.lang.reflect.Modifier.isPublic(method.getModifiers())).count() == 1);
         System.out.println("ECR/ECO JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
     }
 }
