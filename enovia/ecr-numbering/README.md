@@ -1,6 +1,6 @@
 # ECR/ECO No: 생성 요청의 사업부로 채번
 
-2026-10-22: 현재 구현은 **createAction 단일 메서드에서 최대번호 조회 후 rename 충돌 시 재시도**하는 방식입니다.
+2026-10-22: 현재 구현은 **createECRTriggerTest 단일 메서드에서 최대번호 조회 후 rename 충돌 시 재시도**하는 방식입니다.
 [jpo/sdxEcrNumbering_mxJPO.java](jpo/sdxEcrNumbering_mxJPO.java)는 기존 Create Action에서 객체 ID 한 개를 받습니다.
 커스텀 위젯이 첫 생성 요청의 기본 속성 `name`에 넣은 사업부를 읽습니다.
 임시 이름 없이 호출되면 객체 ID로 저장된 `sdxECOrganization`을 조회합니다. OOTB 어댑터는 원본을 사용합니다.
