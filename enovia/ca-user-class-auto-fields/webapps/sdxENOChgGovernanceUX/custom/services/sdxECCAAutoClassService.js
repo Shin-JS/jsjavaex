@@ -1176,10 +1176,12 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
                     if (session.rule.libraryId && !chain.some(function (item) {
                         return item.physicalid === session.rule.libraryId;
                     })) throw new Error("클래스가 설정한 라이브러리 경로에 포함되지 않습니다.");
-                    // 클래스 자체의 플래그를 먼저 읽어야 OOTB 첫 렌더링부터 필수 표시됩니다.
-                    ClassAttributeService.load(service, {
-                        classId: session.classId, securityContext: session.context, tenant: session.tenant
-                    }).then(function (mandatory) {
+                    // sdxECChangeAction은 속성별 제어 규칙으로 필수 표시와 검증을 처리합니다.
+                    var mandatoryRule = session.type === "sdxECChangeAction" ? Promise.resolve(false) :
+                        ClassAttributeService.load(service, {
+                            classId: session.classId, securityContext: session.context, tenant: session.tenant
+                        });
+                    mandatoryRule.then(function (mandatory) {
                         if (session.disposed || session.transitioning || session.status === "error") return;
                         session.mandatory = mandatory;
                         var path = service.extractPath(chain);
