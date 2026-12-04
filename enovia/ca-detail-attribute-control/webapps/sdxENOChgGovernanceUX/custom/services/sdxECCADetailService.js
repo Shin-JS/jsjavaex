@@ -15,7 +15,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         "sdxMbomReferenceExt.sdxMPartPlantOrigin": "sdxECModelStep",
         "sdxMbomReferenceExt.sdxMPartSpec": "sdxECModelCategory",
         "sdxMbomReferenceExt.sdxMTempPartNo": "sdxECModelProduct",
-        "sdxMbomReferenceExt.sdxMRealPartNo": "sdxModelProjectName",
+        "sdxMbomReferenceExt.sdxMRealPartNo": "sdxECModelProjectName",
         "sdxMbomReferenceExt.sdxMPartReleaseAdmin": "sdxECModelProjectCode"
     };
 

@@ -34,7 +34,7 @@ const representativeValues={
 };
 const representativeTargets={
  sdxECModelStep:'STEP',sdxECModelCategory:'CATEGORY',sdxECModelProduct:'PRODUCT',
- sdxModelProjectName:'PROJECT-NAME',sdxECModelProjectCode:'PROJECT-CODE'
+ sdxECModelProjectName:'PROJECT-NAME',sdxECModelProjectCode:'PROJECT-CODE'
 };
 function fixture(mode={}) {
  let api,observer,current=new Model({name:'sdxECModel',value:'unselected-default',valueDB:'unselected-default',visible:true,mandatory:false});

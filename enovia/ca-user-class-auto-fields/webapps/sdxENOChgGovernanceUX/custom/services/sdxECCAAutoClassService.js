@@ -1724,7 +1724,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         "sdxMbomReferenceExt.sdxMPartPlantOrigin": "sdxECModelStep",
         "sdxMbomReferenceExt.sdxMPartSpec": "sdxECModelCategory",
         "sdxMbomReferenceExt.sdxMTempPartNo": "sdxECModelProduct",
-        "sdxMbomReferenceExt.sdxMRealPartNo": "sdxModelProjectName",
+        "sdxMbomReferenceExt.sdxMRealPartNo": "sdxECModelProjectName",
         "sdxMbomReferenceExt.sdxMPartReleaseAdmin": "sdxECModelProjectCode"
     };
     function install(facet, session, config) {
