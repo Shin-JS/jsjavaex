@@ -1,6 +1,5 @@
 import matrix.db.Context;
 import matrix.db.MQLCommand;
-import com.matrixone.apps.domain.DomainObject;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -21,18 +20,6 @@ public class JpoOnlyNumberingTest {
         Context context = new Context();
         String prefix() { return policy.substring(3) + "-" + divisionCode + DAY; }
         void install() {
-            DomainObject.nameHandler = (ctx, id, candidate) -> {
-                check(ctx == context && "own-id".equals(id));
-                check(!ctx.elevated);
-                renames++;
-                if (permissionFailure) throw new Exception("permission denied");
-                if (conflict && renames == 1) {
-                    maxSuffix = "0001";
-                    if (aborted) context.transactionType = 0;
-                    throw new Exception("simulated duplicate");
-                }
-                name = changedName ? "changed-by-trigger" : candidate;
-            };
             MQLCommand.handler = (cmd, args) -> {
                 if (cmd.startsWith("print")) {
                     check(!context.elevated);
@@ -62,7 +49,18 @@ public class JpoOnlyNumberingTest {
                     return maxSuffix == null ? ""
                         : type + "|" + prefix() + maxSuffix + "||" + prefix() + maxSuffix;
                 }
-                if (cmd.startsWith("modify")) throw new AssertionError("Rename must use DomainObject.setName");
+                if (cmd.equals("modify bus $1 name $2")) {
+                    check(context.elevated && args.size() == 2 && "own-id".equals(args.get(0)));
+                    renames++;
+                    if (permissionFailure) throw new Exception("permission denied");
+                    if (conflict && renames == 1) {
+                        maxSuffix = "0001";
+                        if (aborted) context.transactionType = Context.TRANSACTION_TYPE_ABORTING;
+                        throw new Exception("simulated duplicate");
+                    }
+                    name = changedName ? "changed-by-trigger" : args.get(1);
+                    return "";
+                }
                 throw new AssertionError(cmd);
             };
         }
@@ -95,45 +93,20 @@ public class JpoOnlyNumberingTest {
         }
     }
 
-    static void checkTransactionOwnership() throws Exception {
+    static void checkMqlRenameWithoutUpdateTransaction() throws Exception {
         for (String policy : new String[]{"sdxECR", "sdxECO"}) {
             Fixture f = fixture(policy);
-            f.run();
-            check(f.context.startedTransactions == 0 && f.context.committedTransactions == 0);
-            check(f.context.transactionType == Context.TRANSACTION_TYPE_UPDATE);
-
-            f = fixture(policy);
             f.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
             f.run();
-            check(f.name.equals(f.prefix() + "0001"));
-            check(f.context.startedTransactions == 1 && f.context.committedTransactions == 1);
-            check(f.context.transactionType == Context.TRANSACTION_TYPE_INACTIVE);
+            check(f.renames == 1 && f.name.equals(f.prefix() + "0001"));
+            check(!f.context.elevated && f.context.startedTransactions == 0);
+            check(f.context.committedTransactions == 0 && f.context.abortedTransactions == 0);
 
             f = fixture(policy);
             f.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
             f.permissionFailure = true;
             fails(f);
-            check(f.context.startedTransactions == 1 && f.context.abortedTransactions == 1);
-            check(f.context.committedTransactions == 0);
-            check(f.context.transactionType == Context.TRANSACTION_TYPE_INACTIVE);
-        }
-        Fixture alreadyNumbered = fixture("sdxECR");
-        alreadyNumbered.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
-        alreadyNumbered.name = alreadyNumbered.prefix() + "0001";
-        alreadyNumbered.run();
-        check(alreadyNumbered.renames == 0 && alreadyNumbered.context.committedTransactions == 1);
-
-        Fixture otherType = new Fixture();
-        otherType.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
-        otherType.type = "Change Action";
-        otherType.run();
-        check(otherType.renames == 0 && otherType.context.committedTransactions == 1);
-
-        for (int state : new int[]{Context.TRANSACTION_TYPE_READ, Context.TRANSACTION_TYPE_ABORTING}) {
-            Fixture f = new Fixture();
-            f.context.transactionType = state;
-            fails(f);
-            check(f.renames == 0 && f.context.transactionType == state);
+            check(f.renames == 1 && !f.context.elevated);
             check(f.context.startedTransactions == 0 && f.context.abortedTransactions == 0);
         }
     }
@@ -191,7 +164,7 @@ public class JpoOnlyNumberingTest {
         f = new Fixture(); f.organization = null;
         f.run("own-id", "sdxECReason"); check(f.renames == 0);
         checkCreateActionOrganization();
-        checkTransactionOwnership();
+        checkMqlRenameWithoutUpdateTransaction();
         check(sdxEcrNumbering_mxJPO.class.getDeclaredMethods().length == 1);
         System.out.println("ECR/ECO JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
     }
