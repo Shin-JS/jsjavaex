@@ -1,27 +1,30 @@
 import matrix.db.Context;
 
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-
 public class sdxEcrEcoCreateService_mxJPO {
-    private static final List<String> ORGANIZATIONS =
-            Arrays.asList("MX", "NW", "VD", "DA", "HME");
-
     public sdxEcrEcoCreateService_mxJPO(Context context, String[] args) {
     }
 
-    public Map<String, String> create(Context context, String[] args) {
+    public java.util.Map<String, String> createEcrEco(Context context, String[] args) {
+        java.util.Map<String, String> result = new java.util.LinkedHashMap<>();
+        result.put("status", "FAIL");
+        result.put("id", null);
+
         if (args == null || args.length != 2 || args[0] == null || args[1] == null) {
-            return response(null);
+            return result;
         }
 
-        String organization = args[0].trim().toUpperCase(Locale.ROOT);
-        String changeKind = args[1].trim().toUpperCase(Locale.ROOT);
-        if (!ORGANIZATIONS.contains(organization)) {
-            return response(null);
+        String organization = args[0].trim().toUpperCase(java.util.Locale.ROOT);
+        String changeKind = args[1].trim().toUpperCase(java.util.Locale.ROOT);
+
+        switch (organization) {
+            case "MX":
+            case "NW":
+            case "VD":
+            case "DA":
+            case "HME":
+                break;
+            default:
+                return result;
         }
 
         String policy;
@@ -33,21 +36,11 @@ public class sdxEcrEcoCreateService_mxJPO {
                 policy = "sdxECO";
                 break;
             default:
-                return response(null);
+                return result;
         }
 
-        return response(createObject(context, organization, policy));
-    }
-
-    private String createObject(Context context, String organization, String policy) {
-        // The next step will create the object and return its ID after commit.
-        return null;
-    }
-
-    private Map<String, String> response(String id) {
-        Map<String, String> result = new LinkedHashMap<>();
-        result.put("status", id == null ? "FAIL" : "SUCCESS");
-        result.put("id", id);
+        // 2단계에서 organization과 policy로 객체를 생성합니다.
+        // 생성이 완료되면 result에 SUCCESS와 객체 ID를 넣습니다.
         return result;
     }
 }
