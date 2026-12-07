@@ -128,6 +128,7 @@ public class sdxEcrEcoCreateService_mxJPO {
             DomainObject created = new DomainObject(id);
             created.setAttributeValue(context, "sdxECOrganization", organization);
             created.setAttributeValue(context, "sdxECType", changeKind);
+            created.setAttributeValue(context, "Synopsis", "REST 등록");
             String name = created.getInfo(context, DomainObject.SELECT_NAME);
             String expectedName = changeKind + "-" + divisionCode + "[0-9]{6}([0-9]{4}|[A-Z][0-9]{3})";
             if (name == null || !name.matches(expectedName)) {
