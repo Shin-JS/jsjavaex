@@ -4,6 +4,7 @@ import com.matrixone.apps.domain.util.MapList;
 import com.matrixone.apps.library.Classification;
 import com.matrixone.apps.library.LibraryCentralConstants;
 import matrix.db.Context;
+import matrix.db.JPO;
 import matrix.util.StringList;
 
 import java.util.UUID;
@@ -19,12 +20,31 @@ public class sdxEcrEcoCreateService_mxJPO {
         result.put("status", "FAIL");
         result.put("id", null);
 
-        if (args == null || args.length != 2 || args[0] == null || args[1] == null) {
+        Logger logger = Logger.getLogger("sdx.createEcrEco");
+        if (args == null || args.length == 0) {
             return result;
         }
 
-        String organization = args[0].trim().toUpperCase(java.util.Locale.ROOT);
-        String changeKind = args[1].trim().toUpperCase(java.util.Locale.ROOT);
+        Object unpacked;
+        try {
+            unpacked = JPO.unpackArgs(args);
+        } catch (Exception failure) {
+            logger.log(Level.WARNING, "Could not unpack ECR/ECO creation arguments", failure);
+            return result;
+        }
+        if (!(unpacked instanceof java.util.Map<?, ?>)) {
+            return result;
+        }
+
+        java.util.Map<?, ?> programMap = (java.util.Map<?, ?>) unpacked;
+        Object division = programMap.get("organization");
+        Object kind = programMap.get("changeKind");
+        if (!(division instanceof String) || !(kind instanceof String)) {
+            return result;
+        }
+
+        String organization = ((String) division).trim().toUpperCase(java.util.Locale.ROOT);
+        String changeKind = ((String) kind).trim().toUpperCase(java.util.Locale.ROOT);
 
         String divisionCode;
         switch (organization) {
@@ -59,7 +79,6 @@ public class sdxEcrEcoCreateService_mxJPO {
                 return result;
         }
 
-        Logger logger = Logger.getLogger("sdx.createEcrEco");
         boolean transactionStarted = false;
         try {
             if (context.getTransactionType() != Context.TRANSACTION_TYPE_INACTIVE) {
