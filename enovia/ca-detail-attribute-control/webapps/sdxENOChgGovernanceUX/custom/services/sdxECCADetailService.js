@@ -5,11 +5,15 @@
  */
 define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
     "require",
-    "DS/EditPropWidget/facets/Properties/EditPropController"
-], function (require, EditPropController) {
+    "UWA/Core",
+    "DS/EditPropWidget/facets/Properties/EditPropController",
+    "DS/EditPropWidget/models/EditPropAttributeModel"
+], function (require, UWA, EditPropController, EditPropAttributeModel) {
     "use strict";
 
     var MODEL_TYPE = "sdxMTopAssy";
+    var RICH_TEXT_ATTRIBUTES = ["sdxECPlan", "sdxECReason", "sdxECCondition"];
+    var derivedRichTextFields = new WeakSet();
     // 등록창에서 사용하는 모델 확장 속성 → CA 속성 매핑입니다.
     var REPRESENTATIVE_FIELDS = {
         "sdxMbomReferenceExt.sdxMPartPlantOrigin": "sdxECModelStep",
@@ -299,6 +303,72 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
     function blank(value) {
         if (Array.isArray(value)) return value.length === 0 || value.every(blank);
         return value == null || (typeof value === "string" && value.trim() === "");
+    }
+
+    // 등록창과 같은 문단, 줄바꿈, 표 셀 구분 규칙을 사용합니다.
+    function extractRichText(value) {
+        if (Array.isArray(value)) return value.map(extractRichText);
+        if (value == null) return "";
+        var template = document.createElement("template");
+        template.innerHTML = String(value);
+        var text = "";
+        function newline() {
+            if (text && text.slice(-1) !== "\n") text += "\n";
+        }
+        function read(node) {
+            if (node.nodeType === 3) { text += node.nodeValue; return; }
+            if (node.nodeType !== 1) return;
+            var tag = node.tagName.toLowerCase();
+            if (/^(script|style|template|noscript)$/.test(tag)) return;
+            if (tag === "br") { text += "\n"; return; }
+            var block = /^(p|div|li|ul|ol|blockquote|pre|h[1-6]|table|thead|tbody|tfoot|tr|hr)$/.test(tag);
+            if (block) newline();
+            if (/^(td|th)$/.test(tag) && node.previousElementSibling) text += "\t";
+            Array.prototype.forEach.call(node.childNodes, read);
+            if (block) newline();
+        }
+        Array.prototype.forEach.call(template.content.childNodes, read);
+        return text.replace(/\u00a0/g, " ").replace(/^\n+|\n+$/g, "");
+    }
+
+    function syncRichTextFields(model) {
+        var changed = model.getChangedValues();
+        var objects = model.isMergedModel() ? model.getMergingModels() : {a: model};
+        var fields = Object.values(model.getAllAttributes());
+        var updates = [];
+        RICH_TEXT_ATTRIBUTES.forEach(function (name) {
+            var source = fields.find(function (field) {
+                return field instanceof EditPropAttributeModel && field.get("name") === name &&
+                    !field.get("isTransient");
+            });
+            if (!source) return;
+            var targetName = name + "Text";
+            var target = fields.find(function (field) {
+                return field instanceof EditPropAttributeModel && field.get("name") === targetName &&
+                    field.get("facet") === source.get("facet") && !field.get("isTransient");
+            });
+            var sourceChanges = changed[source.getIdentifier()] && source.getChangedIds();
+            var targetId = target && target.getIdentifier();
+            Object.keys(objects).forEach(function (id) {
+                var object = objects[id], update = sourceChanges && sourceChanges[id];
+                var field = targetId && object.get(targetId);
+                var restore = !update && field && derivedRichTextFields.has(field) && field.hasChanged();
+                if (!update && !restore) return;
+                if (!field) throw new Error(targetName + " 저장 속성을 상세 모델에서 찾을 수 없습니다.");
+                var text = update && extractRichText(update.valueDB == null ? update.value : update.valueDB);
+                var value = restore ? field.initialsValues.value : text;
+                var valueDB = restore ? field.initialsValues.valueDB : text;
+                if (field.get("value") === value && field.get("valueDB") === valueDB) return;
+                var next = new EditPropAttributeModel(UWA.clone(field));
+                next.set("value", value);
+                next.set("valueDB", valueDB);
+                if (!restore) derivedRichTextFields.add(next);
+                updates.push({model: object, id: targetId, field: next});
+            });
+        });
+        updates.forEach(function (update) {
+            update.model.set(update.id, update.field);
+        });
     }
 
     function controlledResponse(response, rules) {
@@ -826,6 +896,19 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
 
         onSave: function () {
             if (!this._sdxPending) return this._parent.apply(this, arguments);
+        },
+
+        _commitModels: function (models) {
+            if (this.options.sdxEccaDetail !== false) {
+                try {
+                    // OOTB BL과 검증이 끝난 모델에서 같은 업데이트 요청에 포함시킵니다.
+                    models.forEach(syncRichTextFields);
+                } catch (error) {
+                    this._setError(error.message, "error");
+                    return;
+                }
+            }
+            return this._parent.apply(this, arguments);
         },
 
         _onCompleteCommit: function (response) {
