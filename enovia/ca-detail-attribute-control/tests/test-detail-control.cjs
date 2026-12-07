@@ -85,7 +85,21 @@ let read, requests=[], requestScopes=[], saved=0, destroyed=0;
 // 실제 OOTB onSave에서 검증 후 commit에 도달하는지 검사합니다.
 let Custom;
 const searchRenderErrors=[];
+const richTextDocument = {
+ createElement(tag) {
+  assert.equal(tag, 'template');
+  return {
+   content:{childNodes:[]},
+   set innerHTML(html) {
+    const text = html.match(/^<p>([^<]*)<\/p>$/)?.[1];
+    assert.notEqual(text, undefined, 'test fixture expects a single paragraph');
+    this.content.childNodes = [{nodeType:1, tagName:'P', childNodes:[{nodeType:3, nodeValue:text}]}];
+   }
+  };
+ }
+};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService.js'),'utf8'),{
+ document:richTextDocument,
  define(id,deps,fn){Custom=fn((ids,done)=>{
   if(ids[0].endsWith('/ENOXSearchUIController'))done();
   else if(ids[0].endsWith('/ObjectOpenSearchUtil'))done(SearchUtil);
@@ -95,7 +109,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGove
   else if(ids[0].endsWith('/EditPropAjaxRequests'))done({getListOfAttributes:readIndividualAttributes});
   else if(ids[0].endsWith('/sdxECCADataService'))done({});
   else done({read:r=>{requests.push(r.state);requestScopes.push(r);return read(r);}});
- },Parent);}, console:{...console,error:(...args)=>searchRenderErrors.push(args)}
+ },{clone},Parent,Field);}, console:{...console,error:(...args)=>searchRenderErrors.push(args)}
 });
 function makeModel(id='A'){
  const attrs={objectId:id,tenant:'OnPremise'};let changed={};
@@ -273,6 +287,58 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(validator.validateModels([c.model]),null);
  await c.onSave();await flush();assert.equal(saved,1,'입력 후 OOTB 저장 경로 사용');
  c.editPropertiesUI._switchEditionMode();assert.equal(find(c,'Both').mandatory,false);assert.equal(iconVisible('Both'),0);
+
+ const nativeCommit = Parent.prototype._commitModels;
+ let payload;
+ Parent.prototype._commitModels = ([model]) => {
+  payload = Object.fromEntries(saveRequests._createJSONModifiedAttribute(model).requests.flatMap(request =>
+   request.body.map(operation => [operation.path, operation.value])));
+ };
+ try {
+  for (const policy of ['sdxECR', 'sdxECO']) {
+   const detail = controller(), response = row('sdxECChangeAction', policy.slice(-3) + '_CREATE');
+   response.results[0].policy = policy;
+   const detailRules = rules();
+   detailRules.get('Both').mandatoryCheck = false;
+   detailRules.get('Check').mandatoryCheck = false;
+   for (const suffix of ['Plan', 'Reason', 'Condition']) {
+    const source = 'sdxEC' + suffix;
+    const attribute = (name, value) => ({name, nls:name, selectable:name, select:name,
+     type:'string', value, readOnly:false, UIPosition:1});
+    response.results[0].data.push(attribute(source, '<p>old</p>'),
+     attribute(source + 'Text', suffix === 'Condition' ? '' : 'old'));
+    detailRules.set(source, {read:true, edit:true, order:100});
+   }
+   read = () => Promise.resolve(detailRules);
+   await load(detail, response);
+   assert.equal(find(detail, 'sdxECPlanText').visible, false);
+   detail._commitModels = Custom.prototype._commitModels;
+   const edit = (name, value) => tweakerManager._modelChangeValue(detail.model, find(detail, name), value, value);
+   edit('sdxECPlan', '<p>new plan</p>');
+   edit('sdxECReason', '<p></p>');
+   edit('Optional', 'changed');
+   await detail.onSave();await flush();
+   assert.deepEqual(payload, {Optional:'changed', sdxECPlan:'<p>new plan</p>',
+    sdxECPlanText:'new plan', sdxECReason:'<p></p>', sdxECReasonText:''});
+   edit('sdxECPlan', '<p>old</p>');
+   edit('sdxECReason', '<p>old</p>');
+   await detail.onSave();await flush();
+   assert.deepEqual(payload, {Optional:'changed'}, '원본을 되돌려 재시도하면 파생 값도 제외합니다.');
+   edit('sdxECCondition', '<p>new condition</p>');
+   await detail.onSave();await flush();
+   assert.deepEqual(payload, {Optional:'changed', sdxECCondition:'<p>new condition</p>',
+    sdxECConditionText:'new condition'});
+   detail.model.set(find(detail, 'sdxECPlanText').getIdentifier(), undefined);
+   edit('sdxECPlan', '<p>new plan</p>');
+   payload = undefined;
+   await detail.onSave();await flush();
+   assert.equal(payload, undefined, 'Text 속성이 누락되면 HTML만 저장하지 않습니다.');
+   assert.match(detail.notifs.at(-1), /sdxECPlanText/);
+  }
+ } finally {
+  Parent.prototype._commitModels = nativeCommit;
+  read = () => Promise.resolve(rules());
+ }
 
  const refreshed=controller();
  await load(refreshed);
