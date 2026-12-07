@@ -119,12 +119,9 @@ public class sdxEcrEcoCreateService_mxJPO {
 
             Classification classification = new Classification(classId);
             String classUsage = classification.getAttributeValue(context, LibraryCentralConstants.ATTRIBUTE_ClassUsage);
-            if (!"Definition".equals(classUsage) && !"Standard".equals(classUsage)) {
-                throw new IllegalStateException("Unsupported ClassUsage for " + classCode + ": " + classUsage);
+            if (!"Definition".equals(classUsage)) {
+                throw new IllegalStateException("Expected Definition ClassUsage for " + classCode + ": " + classUsage);
             }
-            String classificationRelationship = "Standard".equals(classUsage)
-                    ? LibraryCentralConstants.RELATIONSHIP_STANDARD_CLASSIFIED_ITEM
-                    : LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM;
 
             DomainObject object = new DomainObject();
             object.createObject(context, "sdxECChangeAction", temporaryName, null, policy, null);
@@ -146,7 +143,7 @@ public class sdxEcrEcoCreateService_mxJPO {
             classification.addClassifiedItems(context, new String[] {id}, classUsage);
 
             MapList assignedClasses = created.getRelatedObjects(context,
-                    classificationRelationship, "General Class",
+                    LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM, "General Class",
                     classSelects, null, true, false, (short) 1, "id == '" + classId + "'", null, 1);
             if (assignedClasses.isEmpty()) {
                 throw new IllegalStateException(classUsage + " classification was not saved for " + classCode);
