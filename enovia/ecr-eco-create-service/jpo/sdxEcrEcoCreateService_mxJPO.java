@@ -1,6 +1,10 @@
 import com.matrixone.apps.domain.DomainObject;
 import com.matrixone.apps.domain.util.ContextUtil;
+import com.matrixone.apps.domain.util.MapList;
+import com.matrixone.apps.library.Classification;
+import com.matrixone.apps.library.LibraryCentralConstants;
 import matrix.db.Context;
+import matrix.util.StringList;
 
 import java.util.UUID;
 import java.util.logging.Level;
@@ -69,6 +73,32 @@ public class sdxEcrEcoCreateService_mxJPO {
             ContextUtil.startTransaction(context, true);
             transactionStarted = true;
 
+            StringList classSelects = new StringList();
+            classSelects.add(DomainObject.SELECT_ID);
+            MapList libraries = DomainObject.findObjects(context, "General Library",
+                    "*", "*", "*", "*", "attribute[Title] == 'EC Library'", false, classSelects);
+            if (libraries.size() != 1) {
+                throw new IllegalStateException("Expected exactly one visible EC Library");
+            }
+            String libraryId = (String) ((java.util.Map<?, ?>) libraries.get(0)).get(DomainObject.SELECT_ID);
+            if (libraryId == null || libraryId.isEmpty()) {
+                throw new IllegalStateException("Missing EC Library ID");
+            }
+
+            String classCode = "EC_" + organization;
+            String classWhere = "current == 'Active' && attribute[sdxClassCode] == '" + classCode
+                    + "' && attribute[" + LibraryCentralConstants.ATTRIBUTE_ClassUsage + "] == 'Standard'";
+            MapList classes = new DomainObject(libraryId).getRelatedObjects(context,
+                    LibraryCentralConstants.RELATIONSHIP_SUBCLASS, "General Class",
+                    classSelects, null, false, true, (short) 1, classWhere, null, 2);
+            if (classes.size() != 1) {
+                throw new IllegalStateException("Expected exactly one active Standard class for " + classCode);
+            }
+            String classId = (String) ((java.util.Map<?, ?>) classes.get(0)).get(DomainObject.SELECT_ID);
+            if (classId == null || classId.isEmpty()) {
+                throw new IllegalStateException("Missing class ID for " + classCode);
+            }
+
             DomainObject object = new DomainObject();
             object.createObject(context, "sdxECChangeAction", temporaryName, null, policy, null);
             String id = object.getId(context);
@@ -83,6 +113,15 @@ public class sdxEcrEcoCreateService_mxJPO {
             String expectedName = changeKind + "-" + divisionCode + "[0-9]{6}([0-9]{4}|[A-Z][0-9]{3})";
             if (name == null || !name.matches(expectedName)) {
                 throw new IllegalStateException("Create Action did not assign the expected number: " + name);
+            }
+
+            new Classification(classId).addClassifiedItems(context, new String[] {id}, "Standard");
+
+            MapList assignedClasses = created.getRelatedObjects(context,
+                    LibraryCentralConstants.RELATIONSHIP_STANDARD_CLASSIFIED_ITEM, "General Class",
+                    classSelects, null, true, false, (short) 1, "id == '" + classId + "'", null, 1);
+            if (assignedClasses.isEmpty()) {
+                throw new IllegalStateException("Standard classification was not saved for " + classCode);
             }
 
             if (!context.commitWithCheck()) {
