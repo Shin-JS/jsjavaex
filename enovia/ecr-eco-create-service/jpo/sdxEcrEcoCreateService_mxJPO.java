@@ -105,18 +105,26 @@ public class sdxEcrEcoCreateService_mxJPO {
             }
 
             String classCode = "EC_" + organization;
-            String classWhere = "current == 'Active' && attribute[sdxClassCode] == '" + classCode
-                    + "' && attribute[" + LibraryCentralConstants.ATTRIBUTE_ClassUsage + "] == 'Standard'";
+            String classWhere = "current == 'Active' && attribute[sdxClassCode] == '" + classCode + "'";
             MapList classes = new DomainObject(libraryId).getRelatedObjects(context,
                     LibraryCentralConstants.RELATIONSHIP_SUBCLASS, "General Class",
                     classSelects, null, false, true, (short) 1, classWhere, null, 2);
             if (classes.size() != 1) {
-                throw new IllegalStateException("Expected exactly one active Standard class for " + classCode);
+                throw new IllegalStateException("Expected exactly one active class for " + classCode);
             }
             String classId = (String) ((java.util.Map<?, ?>) classes.get(0)).get(DomainObject.SELECT_ID);
             if (classId == null || classId.isEmpty()) {
                 throw new IllegalStateException("Missing class ID for " + classCode);
             }
+
+            Classification classification = new Classification(classId);
+            String classUsage = classification.getAttributeValue(context, LibraryCentralConstants.ATTRIBUTE_ClassUsage);
+            if (!"Definition".equals(classUsage) && !"Standard".equals(classUsage)) {
+                throw new IllegalStateException("Unsupported ClassUsage for " + classCode + ": " + classUsage);
+            }
+            String classificationRelationship = "Standard".equals(classUsage)
+                    ? LibraryCentralConstants.RELATIONSHIP_STANDARD_CLASSIFIED_ITEM
+                    : LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM;
 
             DomainObject object = new DomainObject();
             object.createObject(context, "sdxECChangeAction", temporaryName, null, policy, null);
@@ -135,13 +143,13 @@ public class sdxEcrEcoCreateService_mxJPO {
                 throw new IllegalStateException("Create Action did not assign the expected number: " + name);
             }
 
-            new Classification(classId).addClassifiedItems(context, new String[] {id}, "Standard");
+            classification.addClassifiedItems(context, new String[] {id}, classUsage);
 
             MapList assignedClasses = created.getRelatedObjects(context,
-                    LibraryCentralConstants.RELATIONSHIP_STANDARD_CLASSIFIED_ITEM, "General Class",
+                    classificationRelationship, "General Class",
                     classSelects, null, true, false, (short) 1, "id == '" + classId + "'", null, 1);
             if (assignedClasses.isEmpty()) {
-                throw new IllegalStateException("Standard classification was not saved for " + classCode);
+                throw new IllegalStateException(classUsage + " classification was not saved for " + classCode);
             }
 
             if (!context.commitWithCheck()) {
