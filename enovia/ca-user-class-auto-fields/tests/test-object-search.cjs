@@ -86,7 +86,9 @@ function fixture(mode={}) {
     bundle=true;done();return;
    }
    assert(bundle,'6W internal module was requested before its bundle');
-   assert.deepEqual(Array.from(ids),['DS/ENOXSearchUIController/ObjectOpenSearchUtil']);done(util);
+   assert.deepEqual(Array.from(ids),['DS/ENOXSearchUIController/ObjectOpenSearchUtil','i18n!DS/sdxENOChgGovernanceUX/assets/nls/sdxECCAAutoClass']);
+   const labels=JSON.parse(fs.readFileSync(path.join(root,'webapps/sdxENOChgGovernanceUX/assets/nls/sdxECCAAutoClass_'+(mode.lang||'en')+'.json'),'utf8'));
+   done(util,{get:key=>labels[key]});
   });}
  });
  const cleanup=api.install(facet,session,{enabled:mode.enabled,allowedTypes:'IGNORED'});
@@ -121,6 +123,7 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  f.pending[2].resolve([record('NEW')]);const latest=await fresh;f.pending[1].resolve([record('OLD')]);assert.equal((await old).roots.length,0);
  auto.selectedItems=latest.roots[0];await settle();assert.equal(f.current().valueDB,'PART-NEW');
  const button=f.target.children.find(n=>n.className==='sdxECCAObjectSearchButton');button.click();
+ assert.equal(f.searches[0].title,'Select Model');
  assert.equal(f.searches[0].allowedTypes,'sdxMTopAssy');assert.equal(f.searches[0].multiSel,false);
  f.searches[0].in_apps_callback([]);assert.equal(f.current().valueDB,'PART-NEW');
  f.searches[0].in_apps_callback([record('A'),record('B')]);assert.equal(f.current().valueDB,'PART-NEW');
@@ -170,7 +173,8 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('CONTEXT')]);await settle();
  detail.session.context='ctx::Leader.Other.Space';detail.details[4].resolve(detail.details[4].result);await settle();assert.equal(detail.current().valueDB,'');
  detail.cleanup();assert.equal(detail.session.modelSearchLoading,false);
- const eco=fixture({policy:'sdxECO'});eco.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();
+ const eco=fixture({policy:'sdxECO',lang:'ko'});eco.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();
+ assert.equal(eco.searches[0].title,'모델 선택');
  eco.searches[0].in_apps_callback([record('ECO')]);await settle();
  assert.equal(eco.current().valueDB,'PART-ECO');assert.equal(eco.representative.sdxECModelStep.valueDB,'');eco.cleanup();
  const noPart=fixture({noPartNumber:true});

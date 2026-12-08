@@ -1729,6 +1729,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
     };
     function install(facet, session, config) {
         if (session.type !== "sdxECChangeAction" || config.enabled === false || config.enabled === "false") return function () {};
+        var selectModelTitle;
         var disposed = false, search = null, loading = false, observer = null, mounted = null, toolkit = null;
         var inputRevision = 0, requestNumber = 0, chooserNumber = 0, detailNumber = 0, candidates = new Map(), synchronizing = false;
         function closed() { return disposed || session.disposed || session.transitioning || session.status === "error"; }
@@ -1883,7 +1884,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             function open() {
                 if (closed() || revision !== inputRevision || number !== chooserNumber) return;
                 try {
-                    search.launchSearch({title: "모델 선택", allowedTypes: MODEL_TYPE,
+                    search.launchSearch({title: selectModelTitle, allowedTypes: MODEL_TYPE,
                         criteria: "", multiSel: false, defaultMode: false, default_with_precond: true,
                         in_apps_callback: function (objects) { chooserResult(objects, revision, number); }});
                 } catch (error) { message("객체 검색을 열지 못했습니다: " + error.message); }
@@ -1892,10 +1893,14 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             loading = true;
             require(["DS/ENOXSearchUIController/ENOXSearchUIController"], function () {
                 if (closed()) { loading = false; return; }
-                require(["DS/ENOXSearchUIController/ObjectOpenSearchUtil"], function (SearchUtil) {
+                require(["DS/ENOXSearchUIController/ObjectOpenSearchUtil",
+                    "i18n!DS/sdxENOChgGovernanceUX/assets/nls/sdxECCAAutoClass"], function (SearchUtil, nls) {
                     loading = false;
                     if (closed()) return;
-                    try { search = Object.create(SearchUtil); search.initialize(); open(); }
+                    try {
+                        selectModelTitle = nls.get("selectModelTitle");
+                        search = Object.create(SearchUtil); search.initialize(); open();
+                    }
                     catch (error) { message("객체 검색 초기화에 실패했습니다: " + error.message); }
                 }, function () { loading = false; message("객체 검색 모듈을 불러오지 못했습니다."); });
             }, function () { loading = false; message("객체 검색 번들을 불러오지 못했습니다."); });
