@@ -1,4 +1,4 @@
-# ECR/ECO 채번 트리거 연결
+# ECR/ECO/ECN 채번 트리거 연결
 
 ## 기존 Create Action 유지
 
@@ -8,7 +8,7 @@
 R2026x GD의 `ENONewAttributesImpl.setModifiedAttributesOnCreateParameters()`는
 `internalAttributes`의 `basicAttribute: true`인 `name`을 `CreateParameters.setName()`으로 넘깁니다.
 
-즉시 실행 Create Action은 객체 ID로 임시 이름을 읽고 `ECR-N…` 또는 `ECO-N…` 같은 최종 번호로 이름을 바꿉니다.
+즉시 실행 Create Action은 객체 ID로 임시 이름을 읽고 `ECR-N…`, `ECO-N…` 또는 `ECN-N…` 같은 최종 번호로 이름을 바꿉니다.
 JPO는 진입 시 Java Context가 UPDATE 상태인지 강제하지 않고 MQL 이름 변경 명령을 실행합니다.
 사업부 입력은 동일한 생성 요청의 `sdxECOrganization`에도 기존과 같이 저장됩니다.
 
@@ -25,16 +25,16 @@ JPO는 진입 시 Java Context가 UPDATE 상태인지 강제하지 않고 MQL �
 ## 채번 규칙과 처리
 
 정확한 타입 sdxECChangeAction에 적용하며 다른 타입은 건너뜁니다.
-생성된 객체의 policy가 sdxECR이면 ECR-, sdxECO이면 ECO-를 사용합니다.
+생성된 객체의 policy가 sdxECR이면 ECR-, sdxECO이면 ECO-, sdxECN이면 ECN-을 사용합니다.
 대상 타입의 나머지 policy는 오류로 처리합니다.
 payload의 policy를 대신 변경하지 않습니다.
 
-번호는 policy에 따른 ECR- 또는 ECO- + 사업부(W=MX, N=NW, V=VD, A=DA, H=HME) + 한국 날짜 yyMMdd + 4자리 순번입니다.
+번호는 policy에 따른 (ECR-, ECO-, ECN- 중 하나) + 사업부(W=MX, N=NW, V=VD, A=DA, H=HME) + 한국 날짜 yyMMdd + 4자리 순번입니다.
 접두어·사업부·날짜별로 각각 0001부터 시작하며, 9999 다음 A001, A999 다음 B001, 마지막 Z999입니다.
 
 1. 즉시 실행 Create Action에서 OBJECTID 한 개를 받습니다. Modify Attribute Action에서는 ATTRNAME도 받고 다른 속성의 수정은 건너뜁니다.
 2. type과 policy를 검사한 뒤 name을 읽고 이미 해당 policy와 맞는 유효한 번호면 반환합니다.
-   ECR/ECO 접두어가 policy와 다르거나 번호가 잘못되었으면 오류로 처리합니다.
+   ECR/ECO/ECN 접두어가 policy와 다르거나 번호가 잘못되었으면 오류로 처리합니다.
 3. Create Action은 형식이 유효한 임시 이름에서 사업부를 확인합니다. 기존 형식의 호출과 Modify Attribute Action은
    객체의 `sdxECOrganization`을 조회합니다. 유효한 사업부를 확인한 뒤 한국 날짜를 한 번 확정합니다.
 4. temp query bus로 해당 접두어·사업부·날짜의 기존 name들을 조회하고 최대 순번 + 1을 계산합니다.
@@ -61,8 +61,8 @@ payload의 policy를 대신 변경하지 않습니다.
    기존 유효 체인이 `emxTriggerManager`이면 전체 Input을 보존합니다. 직접 연결된 다른 프로그램이면 기존 호출도 보존하도록 연결합니다.
 
 타입 이벤트는 모든 속성 수정에서 실행되고, JPO는 `sdxECOrganization`만 처리합니다.
-이미 유효한 번호가 있는 ECR/ECO의 속성을 수정해도 번호는 유지됩니다.
-이 트리거를 쓰면 기존 미채번 ECR/ECO에도 해당 속성을 저장할 때 최초 채번이 발생할 수 있습니다.
+이미 유효한 번호가 있는 ECR/ECO/ECN의 속성을 수정해도 번호는 유지됩니다.
+이 트리거를 쓰면 기존 미채번 ECR/ECO/ECN에도 해당 속성을 저장할 때 최초 채번이 발생할 수 있습니다.
 새 객체의 생성에만 적용하려면 위 Create Action 연결을 사용합니다.
 
 ## 동시성 보장 범위
@@ -88,7 +88,7 @@ payload의 policy를 대신 변경하지 않습니다.
 ## 검증
 
 `python3 run_jpo_only_tests.py`는 배포 JPO 원본을 SDK 대역과 컴파일하고,
-MX/NW 사업부 변환, 저장 속성이 비어 있을 때 임시 이름을 통한 ECR/ECO 발급,
+MX/NW 사업부 변환, 저장 속성이 비어 있을 때 임시 이름을 통한 ECR/ECO/ECN 발급,
 지원하지 않는 값과 임시 이름 오류, 기존 번호 보존,
 다른 속성 건너뛰기, 순번 경계와 충돌 재시도를 검사합니다.
 

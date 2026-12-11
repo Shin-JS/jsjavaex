@@ -46,7 +46,8 @@ public class sdxEcrNumbering_mxJPO {
         String changeKind;
         if ("sdxECR".equals(policy)) changeKind = "ECR";
         else if ("sdxECO".equals(policy)) changeKind = "ECO";
-        else throw new IllegalStateException("Expected sdxECR or sdxECO policy; actual: " + policy);
+        else if ("sdxECN".equals(policy)) changeKind = "ECN";
+        else throw new IllegalStateException("Expected sdxECR, sdxECO or sdxECN policy; actual: " + policy);
         String namePrefix = changeKind + "-";
         String originalName = MQLCommand.exec(context, "print bus $1 select name dump", Arrays.asList(objectId));
         if (originalName == null || originalName.trim().isEmpty()) {
@@ -67,7 +68,7 @@ public class sdxEcrNumbering_mxJPO {
             }
         }
         if (numbered) return 0;
-        if (originalName.startsWith("ECR-") || originalName.startsWith("ECO-")) {
+        if (originalName.startsWith("ECR-") || originalName.startsWith("ECO-") || originalName.startsWith("ECN-")) {
             throw new IllegalStateException("Malformed or policy-mismatched " + changeKind + " name: " + originalName);
         }
         String revision = MQLCommand.exec(context, "print bus $1 select revision dump", Arrays.asList(objectId));

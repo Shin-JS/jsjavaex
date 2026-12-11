@@ -1,4 +1,4 @@
-# ECR/ECO No: 생성 요청의 사업부로 채번
+# ECR/ECO/ECN 생성 요청의 사업부로 채번
 
 2026-10-22: 현재 구현은 **createECRTriggerTest 단일 메서드에서 최대번호 조회 후 rename 충돌 시 재시도**하는 방식입니다.
 [jpo/sdxEcrNumbering_mxJPO.java](jpo/sdxEcrNumbering_mxJPO.java)는 기존 Create Action에서 객체 ID 한 개를 받습니다.
@@ -6,16 +6,17 @@
 임시 이름 없이 호출되면 객체 ID로 저장된 `sdxECOrganization`을 조회합니다. OOTB 어댑터는 원본을 사용합니다.
 속성 저장 후 채번하는 구성은 타입의 `modifyattribute action`에서 `args[1]`에 수정한 속성명을 전달합니다.
 
-2026-11-13: 채번 대상은 정확한 `sdxECChangeAction` 타입이며 생성된 객체의 policy로 구분합니다.
+채번 대상은 정확한 `sdxECChangeAction` 타입이며 생성된 객체의 policy로 구분합니다.
 
 | policy | 접두어 | 예시 |
 |---|---|---|
 | `sdxECR` | `ECR-` | `ECR-W2611130001` |
 | `sdxECO` | `ECO-` | `ECO-W2611130001` |
+| `sdxECN` | `ECN-` | `ECN-W2611130001` |
 
-접두어·사업부·날짜별로 최대번호를 조회하므로 ECR과 ECO는 각각 독립적으로 순번을 사용합니다.
+접두어·사업부·날짜별로 최대번호를 조회하므로 ECR, ECO, ECN은 각각 독립적으로 순번을 사용합니다.
 나머지 policy는 오류로 처리하며, 생성 시점에 아직 저장되지 않을 수 있는 `sdxECType`에는 의존하지 않습니다.
-이미 같은 policy에 맞는 유효한 번호가 있으면 유지합니다. 반대 접두어의 번호가 있거나 번호가 잘못되었으면 오류를 전달합니다.
+이미 같은 policy에 맞는 유효한 번호가 있으면 유지합니다. 다른 정책 접두어의 번호가 있거나 번호가 잘못되었으면 오류를 전달합니다.
 기존 객체의 일괄 재채번은 수행하지 않습니다. JPO 이름과 메서드명은 유지합니다.
 
 배포/설정/동시성 조건은 [TRIGGER-INTEGRATION.md](TRIGGER-INTEGRATION.md)를 따릅니다.
@@ -29,7 +30,7 @@
 
 # ECR No: Create Action 트리거 채번
 
-2026-10-21: 현재 전환안은 **즉시 실행 Create Action JPO**입니다. [TRIGGER-INTEGRATION.md](TRIGGER-INTEGRATION.md)의 배포·기존 OOTB 트리거 보존·검증 순서를 따릅니다. 대상은 정확한 `sdxECChangeAction` 타입 + `sdxECR` 정책이며 `sdxECO`는 제외합니다. 서버 배포/등록은 아직 하지 않았습니다.
+2026-10-21: 현재 전환안은 **즉시 실행 Create Action JPO**입니다. [TRIGGER-INTEGRATION.md](TRIGGER-INTEGRATION.md)의 배포·기존 OOTB 트리거 보존·검증 순서를 따릅니다. 서버 배포/등록은 아직 하지 않았습니다.
 
 기존 채번 핵심 코드를 재사용하며 `jpo/sdxEcrNumbering_mxJPO.java` → `SdxEcrCreateAction`에서 생성 객체의 이름을 변경합니다. 기존 Adapter 호출과 트리거를 동시에 채번시키지 않습니다. 아래 Adapter 설명과 패치는 이전 방식의 이력입니다. 새 트리거 전환에 Adapter 패치를 적용하지 마십시오.
 

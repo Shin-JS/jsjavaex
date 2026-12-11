@@ -78,7 +78,7 @@ public class JpoOnlyNumberingTest {
     }
 
     static void checkCreateActionOrganization() throws Exception {
-        for (String policy : new String[]{"sdxECR", "sdxECO"}) {
+        for (String policy : new String[]{"sdxECR", "sdxECO", "sdxECN"}) {
             Fixture f = fixture(policy);
             f.name = "SDXEC-TMP-NW-mq4vxf00-123456789abcdef0";
             f.organization = null;
@@ -94,7 +94,7 @@ public class JpoOnlyNumberingTest {
     }
 
     static void checkMqlRenameWithoutUpdateTransaction() throws Exception {
-        for (String policy : new String[]{"sdxECR", "sdxECO"}) {
+        for (String policy : new String[]{"sdxECR", "sdxECO", "sdxECN"}) {
             Fixture f = fixture(policy);
             f.context.transactionType = Context.TRANSACTION_TYPE_INACTIVE;
             f.run();
@@ -112,7 +112,7 @@ public class JpoOnlyNumberingTest {
     }
 
     public static void main(String[] args) throws Exception {
-        for (String policy : new String[]{"sdxECR", "sdxECO"}) {
+        for (String policy : new String[]{"sdxECR", "sdxECO", "sdxECN"}) {
             String kind = policy.substring(3), prefix = kind + "-W" + DAY;
             Fixture f = fixture(policy); f.run(); check(f.name.equals(prefix + "0001"));
             f = fixture(policy); f.maxSuffix = "A999"; f.run(); check(f.name.equals(prefix + "B001"));
@@ -157,6 +157,10 @@ public class JpoOnlyNumberingTest {
         // Different policies start independent series even on the same day/division.
         Fixture ecr = fixture("sdxECR"); ecr.maxSuffix = "0042"; ecr.run();
         Fixture eco = fixture("sdxECO"); eco.run();
+        Fixture ecn = fixture("sdxECN"); ecn.run();
+        check(ecn.name.equals("ECN-W" + DAY + "0001"));
+        Fixture mismatch = fixture("sdxECO"); mismatch.name = "ECN-W2610210001";
+        fails(mismatch); check(mismatch.renames == 0);
         check(ecr.name.equals("ECR-W" + DAY + "0043"));
         check(eco.name.equals("ECO-W" + DAY + "0001"));
         Fixture f = new Fixture(); f.type = "Change Action"; f.run(); check(f.renames == 0);
@@ -166,6 +170,6 @@ public class JpoOnlyNumberingTest {
         checkCreateActionOrganization();
         checkMqlRenameWithoutUpdateTransaction();
         check(sdxEcrNumbering_mxJPO.class.getDeclaredMethods().length == 1);
-        System.out.println("ECR/ECO JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
+        System.out.println("ECR/ECO/ECN JPO numbering checks passed (command-flow doubles; real DB concurrency not simulated)");
     }
 }
