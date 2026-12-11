@@ -1,0 +1,13 @@
+package matrix.db;
+import java.util.*;
+
+public class Context {
+    public static final int TRANSACTION_TYPE_INACTIVE = 0;
+    public int tx, moves;
+    public boolean aborted, classified, failSecond, failNumber;
+    public String policy = "sdxECR", name, description;
+    public Map<String,String> target = new HashMap<>();
+    public Map<String,String> links = new HashMap<>(), backup;
+    public int getTransactionType() { return tx; }
+    public boolean commitWithCheck() { tx = 0; return true; }
+}

@@ -1,0 +1,30 @@
+package com.matrixone.apps.domain;
+import com.matrixone.apps.domain.util.MapList;
+import matrix.db.Context;
+import matrix.util.StringList;
+import java.util.*;
+
+public class DomainRelationship {
+    public static MapList getInfo(Context c, String[] ids, StringList fields) {
+        MapList rows = new MapList();
+        String id = ids[0];
+        if (!c.links.containsKey(id)) return rows;
+        String[] ends = c.links.get(id).split(",");
+        Map<String,String> row = new HashMap<>();
+        row.put("id", id);
+        row.put("type", "class".equals(id) ? "Classified Item" : "Test");
+        row.put("from.id", ends[0]);
+        row.put("to.id", ends[1]);
+        row.keySet().retainAll(fields);
+        rows.add(row);
+        return rows;
+    }
+    public static void setFromObject(Context c, String id, DomainObject target) { move(c,id,target,0); }
+    public static void setToObject(Context c, String id, DomainObject target) { move(c,id,target,1); }
+    private static void move(Context c, String id, DomainObject target, int index) {
+        if (++c.moves == 2 && c.failSecond) throw new IllegalStateException("Simulated failure");
+        String[] ends = c.links.get(id).split(",");
+        ends[index] = target.getId(c);
+        c.links.put(id, String.join(",",ends));
+    }
+}

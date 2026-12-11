@@ -1,0 +1,46 @@
+package com.matrixone.apps.domain;
+import com.matrixone.apps.domain.util.MapList;
+import matrix.db.Context;
+import java.util.*;
+
+public class DomainObject {
+    public static final String SELECT_ID="id", SELECT_TYPE="type", SELECT_POLICY="policy",
+            SELECT_DESCRIPTION="description", SELECT_NAME="name";
+    String id;
+    public DomainObject() {}
+    public DomainObject(String id) { this.id = id; }
+    public String getId(Context c) { return id; }
+    public String getInfo(Context c, String key) {
+        if ("type".equals(key)) return "sdxECChangeAction";
+        if ("policy".equals(key)) return c.policy;
+        if ("description".equals(key)) return "original";
+        return c.name;
+    }
+    public String getAttributeValue(Context c, String key) { return "NW"; }
+    public void setAttributeValue(Context c, String key, String value) { c.target.put(key, value); }
+    public void setDescription(Context c, String value) { c.description = value; }
+    public void setAttributeValues(Context c, Map<String,String> values) { c.target.putAll(values); }
+    public Map<String,String> getAttributeMap(Context c) {
+        if ("new".equals(id)) return c.target;
+        Map<String,String> values = new HashMap<>();
+        for (String key : Arrays.asList("sdxECType","sdxECPlan","ClassCCMAttr","Synopsis","Owner","sdxMissing"))
+            values.put(key, "copied");
+        return values;
+    }
+    public void createObject(Context c, String type, String name, String rev, String policy, String vault) {
+        if (!name.startsWith("SDXEC-TMP-NW-")) throw new AssertionError(name);
+        id = "new";
+        c.name = c.failNumber ? name : policy.substring(3) + "-N2612140001";
+        for (String key : Arrays.asList("sdxECPlan","ClassCCMAttr","Synopsis","Owner")) c.target.put(key,"");
+    }
+    public static MapList findObjects(Context c, Object... ignored) {
+        MapList rows = new MapList();
+        rows.add(Collections.singletonMap("id","library"));
+        return rows;
+    }
+    public MapList getRelatedObjects(Context c, String rel, Object... ignored) {
+        MapList rows = new MapList();
+        if ("Subclass".equals(rel) || c.classified) rows.add(Collections.singletonMap("id","class"));
+        return rows;
+    }
+}
