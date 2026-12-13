@@ -9,8 +9,10 @@ import matrix.db.JPO;
 import matrix.util.StringList;
 
 import java.io.StringReader;
-import javax.swing.text.MutableAttributeSet;
+import javax.swing.text.Element;
+import javax.swing.text.ElementIterator;
 import javax.swing.text.html.HTML;
+import javax.swing.text.html.HTMLDocument;
 import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.parser.ParserDelegator;
 import java.util.Arrays;
@@ -62,7 +64,9 @@ public class sdxEcCreateFromSource_mxJPO {
                 throw new IllegalStateException("Creation requires a context with no active transaction");
             }
             stage = "INPUT";
-            String changeKind = required(programMap.get("changeKind")).toUpperCase(java.util.Locale.ROOT);
+            Object kind = programMap.get("changeKind");
+            if (!(kind instanceof String)) throw new IllegalArgumentException("Missing changeKind");
+            String changeKind = ((String) kind).trim().toUpperCase(java.util.Locale.ROOT);
             if (!"ECR".equals(changeKind) && !"ECO".equals(changeKind) && !"ECN".equals(changeKind)) {
                 throw new IllegalArgumentException("Expected ECR, ECO or ECN");
             }
@@ -71,17 +75,60 @@ public class sdxEcCreateFromSource_mxJPO {
             transactionStarted = true;
 
             stage = "SOURCE";
-            DomainObject source = new DomainObject(required(programMap.get("sourceId")));
+            Object sourceKey = programMap.get("sourceId");
+            if (!(sourceKey instanceof String) || ((String) sourceKey).trim().isEmpty()) {
+                throw new IllegalArgumentException("Missing sourceId");
+            }
+            DomainObject source = new DomainObject(((String) sourceKey).trim());
+            String sourceId = source.getId(context);
             String sourcePolicy = source.getInfo(context, DomainObject.SELECT_POLICY);
             if (!"sdxECChangeAction".equals(source.getInfo(context, DomainObject.SELECT_TYPE))
                     || !("sdxECR".equals(sourcePolicy) || "sdxECO".equals(sourcePolicy))) {
                 throw new IllegalArgumentException("Expected an ECR or ECO source");
             }
-            String organization = required(source.getAttributeValue(context, "sdxECOrganization"))
-                    .toUpperCase(java.util.Locale.ROOT);
+            String organization = source.getAttributeValue(context, "sdxECOrganization");
+            if (organization == null) throw new IllegalArgumentException("Missing organization");
+            organization = organization.trim().toUpperCase(java.util.Locale.ROOT);
+
             stage = "CONNECTION_SELECTION";
-            Map<String, String[]> connections = selectedConnections(context, source.getId(context),
-                    programMap.get("connectionIds"));
+            Object selection = programMap.get("connectionIds");
+            if (!(selection instanceof List<?>)) throw new IllegalArgumentException("connectionIds must be a List");
+            List<?> connectionIds = (List<?>) selection;
+            Map<String, String[]> connections = new LinkedHashMap<>();
+            StringList fields = new StringList();
+            fields.add("id");
+            fields.add("type");
+            fields.add("from.id");
+            fields.add("to.id");
+            if (!connectionIds.isEmpty()) {
+                String configured = System.getProperty("sdx.ec.movableRelationships", MOVABLE_RELATIONSHIPS).trim();
+                if (configured.isEmpty()) throw new IllegalStateException("No movable relationships configured");
+                List<String> allowed = Arrays.asList(configured.split("\\s*,\\s*"));
+                for (Object value : connectionIds) {
+                    if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
+                        throw new IllegalArgumentException("Missing connection ID");
+                    }
+                    String relId = ((String) value).trim();
+                    if (connections.containsKey(relId)) throw new IllegalArgumentException("Duplicate connection ID");
+                    MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, fields);
+                    if (rows.size() != 1) throw new IllegalArgumentException("Missing or ambiguous connection");
+                    Map<?, ?> row = (Map<?, ?>) rows.get(0);
+                    String type = (String) row.get("type");
+                    String from = (String) row.get("from.id");
+                    String to = (String) row.get("to.id");
+                    if (!relId.equals(row.get("id")) || type == null || type.trim().isEmpty()
+                            || !allowed.contains(type) || LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM.equals(type)
+                            || LibraryCentralConstants.RELATIONSHIP_SUBCLASS.equals(type)) {
+                        throw new IllegalArgumentException("Invalid or protected relationship: " + relId);
+                    }
+                    if (from == null || from.trim().isEmpty() || to == null || to.trim().isEmpty()
+                            || sourceId.equals(from) == sourceId.equals(to)) {
+                        throw new IllegalArgumentException("Exactly one endpoint must be the source");
+                    }
+                    connections.put(relId, new String[] {from, to, type});
+                }
+            }
+
             String divisionCode;
             switch (organization) {
                 case "MX": divisionCode = "W"; break;
@@ -157,9 +204,82 @@ public class sdxEcCreateFromSource_mxJPO {
             }
 
             stage = "COPY_ATTRIBUTES";
-            copyAttributes(context, source, created);
+            Map<?, ?> original = source.getAttributeMap(context);
+            Map<?, ?> available = created.getAttributeMap(context);
+            Map<String, String> values = new HashMap<>();
+            for (Object key : original.keySet()) {
+                if (!(key instanceof String) || !available.containsKey(key)) continue;
+                String attrName = (String) key;
+                // Keep the requested kind and the normalized organization used for numbering.
+                if ("sdxECType".equals(attrName) || "sdxECOrganization".equals(attrName)) continue;
+                Object raw = original.get(attrName);
+                if (raw == null) continue;
+                if (!(raw instanceof String)) {
+                    throw new IllegalArgumentException("Unsupported value type for " + attrName);
+                }
+                String value = (String) raw;
+                if (!value.equals(available.get(attrName))) values.put(attrName, value);
+            }
+            // Derive plain text last so stale source Text fields cannot override the HTML.
+            for (String attrName : RICH_FIELDS) {
+                String textName = attrName + "Text";
+                if (!available.containsKey(attrName) || !available.containsKey(textName)
+                        || original.get(attrName) == null) continue;
+                HTMLDocument document = new HTMLDocument();
+                // Parse text only, without loading stylesheets or resolving a base URL.
+                String html = ((String) original.get(attrName))
+                        .replaceAll("(?is)<style\\b[^>]*>.*?</style\\s*>", "")
+                        .replaceAll("(?is)<(?:link|base)\\b[^>]*>", "");
+                HTMLEditorKit.ParserCallback reader = document.getReader(0);
+                new ParserDelegator().parse(new StringReader(html), reader, true);
+                reader.flush();
+                StringBuilder buffer = new StringBuilder();
+                ElementIterator elements = new ElementIterator(document);
+                for (Element element = elements.next(); element != null; element = elements.next()) {
+                    if (!element.isLeaf()) continue;
+                    String tag = element.getName();
+                    if (HTML.Tag.BR.toString().equals(tag)) {
+                        buffer.append('\n');
+                    } else if (HTML.Tag.CONTENT.toString().equals(tag)) {
+                        int start = element.getStartOffset();
+                        int end = Math.min(element.getEndOffset(), document.getLength());
+                        if (end <= start) continue;
+                        String part = document.getText(start, end - start);
+                        if ("\n".equals(part) && buffer.length() > 0
+                                && buffer.charAt(buffer.length() - 1) == '\n') continue;
+                        buffer.append(part);
+                    }
+                }
+                String text = buffer.toString().replace('\u00a0', ' ').trim();
+                if (text.equals(available.get(textName))) values.remove(textName);
+                else values.put(textName, text);
+            }
+            if (!values.isEmpty()) created.setAttributeValues(context, values);
+            String description = source.getInfo(context, DomainObject.SELECT_DESCRIPTION);
+            if (description != null) created.setDescription(context, description);
+
             stage = "MOVE_CONNECTIONS";
-            moveConnections(context, source.getId(context), created, connections);
+            // Check each original endpoint immediately before moving it. A later trigger
+            // can change an earlier link, so verify all final endpoints in a second pass.
+            for (boolean verify : new boolean[] {false, true}) {
+                for (Map.Entry<String, String[]> entry : connections.entrySet()) {
+                    String relId = entry.getKey();
+                    String[] ends = entry.getValue();
+                    boolean fromSource = sourceId.equals(ends[0]);
+                    String expectedFrom = verify && fromSource ? id : ends[0];
+                    String expectedTo = verify && !fromSource ? id : ends[1];
+                    MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, fields);
+                    if (rows.size() != 1) throw new IllegalStateException("Missing or ambiguous connection");
+                    Map<?, ?> row = (Map<?, ?>) rows.get(0);
+                    if (!relId.equals(row.get("id")) || !ends[2].equals(row.get("type"))
+                            || !expectedFrom.equals(row.get("from.id")) || !expectedTo.equals(row.get("to.id"))) {
+                        throw new IllegalStateException("Unexpected connection endpoints: " + relId);
+                    }
+                    if (verify) continue;
+                    if (fromSource) DomainRelationship.setFromObject(context, relId, created);
+                    else DomainRelationship.setToObject(context, relId, created);
+                }
+            }
 
             stage = "COMMIT";
             if (!context.commitWithCheck()) {
@@ -186,138 +306,5 @@ public class sdxEcCreateFromSource_mxJPO {
             }
         }
         return result;
-    }
-
-    private static String required(Object value) {
-        if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
-            throw new IllegalArgumentException("Expected a non-empty string");
-        }
-        return ((String) value).trim();
-    }
-
-    private static void copyAttributes(Context context, DomainObject source, DomainObject target) throws Exception {
-        Map<?, ?> original = source.getAttributeMap(context);
-        Map<?, ?> available = target.getAttributeMap(context);
-        Map<String, String> values = new HashMap<>();
-        for (Object key : original.keySet()) {
-            if (!(key instanceof String) || !available.containsKey(key)) continue;
-            String name = (String) key;
-            // Keep the requested kind and the normalized organization used for numbering.
-            if ("sdxECType".equals(name) || "sdxECOrganization".equals(name)) continue;
-            Object raw = original.get(name);
-            if (raw == null) continue;
-            if (!(raw instanceof String)) {
-                throw new IllegalArgumentException("Unsupported value type for " + name);
-            }
-            String value = (String) raw;
-            if (!value.equals(available.get(name))) values.put(name, value);
-        }
-        // Derive plain text last so stale source Text fields cannot override the HTML.
-        for (String name : RICH_FIELDS) {
-            String textName = name + "Text";
-            if (!available.containsKey(name) || !available.containsKey(textName)
-                    || original.get(name) == null) continue;
-            String text = plainText((String) original.get(name));
-            if (text.equals(available.get(textName))) values.remove(textName);
-            else values.put(textName, text);
-        }
-        if (!values.isEmpty()) target.setAttributeValues(context, values);
-        String description = source.getInfo(context, DomainObject.SELECT_DESCRIPTION);
-        if (description != null) target.setDescription(context, description);
-    }
-
-    // Decode HTML entities and keep CKEditor paragraph and line breaks.
-    private static String plainText(String html) throws Exception {
-        StringBuilder text = new StringBuilder();
-        new ParserDelegator().parse(new StringReader(html), new HTMLEditorKit.ParserCallback() {
-            private boolean hidden;
-
-            private void lineBreak() {
-                if (text.length() > 0 && text.charAt(text.length() - 1) != '\n') text.append('\n');
-            }
-
-            public void handleStartTag(HTML.Tag tag, MutableAttributeSet attrs, int pos) {
-                if (tag == HTML.Tag.SCRIPT || tag == HTML.Tag.STYLE) hidden = true;
-                if (tag.isBlock()) lineBreak();
-            }
-
-            public void handleEndTag(HTML.Tag tag, int pos) {
-                if (tag == HTML.Tag.SCRIPT || tag == HTML.Tag.STYLE) hidden = false;
-                if (tag.isBlock()) lineBreak();
-            }
-
-            public void handleSimpleTag(HTML.Tag tag, MutableAttributeSet attrs, int pos) {
-                if (!hidden && tag == HTML.Tag.BR) text.append('\n');
-            }
-
-            public void handleText(char[] data, int pos) {
-                if (!hidden) text.append(data);
-            }
-        }, true);
-        return text.toString().replace('\u00a0', ' ').trim();
-    }
-
-    // Store both endpoints so a stale selection cannot silently move a different connection.
-    private static Map<String, String[]> selectedConnections(Context context, String sourceId, Object selection)
-            throws Exception {
-        if (!(selection instanceof List<?>)) throw new IllegalArgumentException("connectionIds must be a List");
-        Map<String, String[]> selected = new LinkedHashMap<>();
-        if (((List<?>) selection).isEmpty()) return selected;
-        String configured = System.getProperty("sdx.ec.movableRelationships", MOVABLE_RELATIONSHIPS).trim();
-        if (configured.isEmpty()) throw new IllegalStateException("No movable relationships configured");
-        List<String> allowed = Arrays.asList(configured.split("\\s*,\\s*"));
-        for (Object value : (List<?>) selection) {
-            String id = required(value);
-            if (selected.containsKey(id)) throw new IllegalArgumentException("Duplicate connection ID");
-            String[] ends = endpoints(context, id);
-            if (!allowed.contains(ends[2])) throw new IllegalArgumentException("Relationship not allowed: " + ends[2]);
-            boolean from = sourceId.equals(ends[0]);
-            boolean to = sourceId.equals(ends[1]);
-            if (from == to) {
-                throw new IllegalArgumentException("Exactly one endpoint must be the source");
-            }
-            selected.put(id, ends);
-        }
-        return selected;
-    }
-
-    private static String[] endpoints(Context context, String id) throws Exception {
-        StringList fields = new StringList();
-        fields.add("id");
-        fields.add("type");
-        fields.add("from.id");
-        fields.add("to.id");
-        MapList rows = DomainRelationship.getInfo(context, new String[] {id}, fields);
-        if (rows.size() != 1) throw new IllegalArgumentException("Missing or ambiguous connection");
-        Map<?, ?> row = (Map<?, ?>) rows.get(0);
-        String type = required(row.get("type"));
-        if (!id.equals(row.get("id")) || LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM.equals(type)
-                || LibraryCentralConstants.RELATIONSHIP_SUBCLASS.equals(type)) {
-            throw new IllegalArgumentException("Invalid connection or protected classification");
-        }
-        return new String[] {required(row.get("from.id")), required(row.get("to.id")), type};
-    }
-
-    private static void moveConnections(Context context, String sourceId, DomainObject target,
-                                        Map<String, String[]> selected) throws Exception {
-        for (Map.Entry<String, String[]> entry : selected.entrySet()) {
-            String id = entry.getKey();
-            String[] ends = entry.getValue();
-            if (!Arrays.equals(ends, endpoints(context, id))) {
-                throw new IllegalStateException("Connection changed before transfer");
-            }
-            boolean from = sourceId.equals(ends[0]);
-            if (from) DomainRelationship.setFromObject(context, id, target);
-            else DomainRelationship.setToObject(context, id, target);
-        }
-        // A later relationship trigger may have changed an earlier connection.
-        String targetId = target.getId(context);
-        for (Map.Entry<String, String[]> entry : selected.entrySet()) {
-            String[] expected = entry.getValue().clone();
-            expected[sourceId.equals(expected[0]) ? 0 : 1] = targetId;
-            if (!Arrays.equals(expected, endpoints(context, entry.getKey()))) {
-                throw new IllegalStateException("Connection transfer failed: " + entry.getKey());
-            }
-        }
     }
 }

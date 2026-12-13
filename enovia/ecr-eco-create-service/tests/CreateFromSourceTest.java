@@ -24,6 +24,7 @@ public class CreateFromSourceTest {
     }
 
     public static void main(String[] args) {
+        assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 1;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
         System.clearProperty("sdx.ec.movableRelationships");
         Context unset = fixture();
@@ -65,6 +66,15 @@ public class CreateFromSourceTest {
         assert "SUCCESS".equals(run(empty,"ECO").get("status"));
         assert "".equals(empty.target.get("sdxECConditionText"));
         assert "Project".equals(rich.target.get("sdxECModelProjectName"));
+
+        Context markup = fixture();
+        markup.sourceFields.put("sdxECPlan","<style>p{color:red}</style><p>A<br></p><p>B<br><br>C</p>");
+        markup.sourceFields.put("sdxECReason","<table><tr><td>A</td><td>B</td></tr></table>");
+        markup.sourceFields.put("sdxECCondition","<script>hidden</script><ul><li>A</li><li>B</li></ul>");
+        assert "SUCCESS".equals(run(markup,"ECO").get("status"));
+        assert "A\nB\n\nC".equals(markup.target.get("sdxECPlanText")) : markup.target;
+        assert "A\nB".equals(markup.target.get("sdxECReasonText"));
+        assert "A\nB".equals(markup.target.get("sdxECConditionText"));
 
         Context invalid = fixture();
         invalid.sourceFields.put("sdxECModel",Arrays.asList("multi"));
