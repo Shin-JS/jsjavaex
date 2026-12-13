@@ -4,6 +4,8 @@ import java.util.*;
 public class Context {
     public static final int TRANSACTION_TYPE_INACTIVE = 0;
     public int tx, moves;
+    public Map<String,Object> sourceFields = new HashMap<>();
+    public boolean revertFirst;
     public boolean aborted, classified, failSecond, failNumber;
     public String policy = "sdxECR", name, description;
     public Map<String,String> target = new HashMap<>();

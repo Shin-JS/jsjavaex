@@ -20,16 +20,20 @@ public class DomainObject {
     public void setAttributeValue(Context c, String key, String value) { c.target.put(key, value); }
     public void setDescription(Context c, String value) { c.description = value; }
     public void setAttributeValues(Context c, Map<String,String> values) { c.target.putAll(values); }
-    public Map<String,String> getAttributeMap(Context c) {
+    public Map<String,?> getAttributeMap(Context c) {
         if ("new".equals(id)) return c.target;
-        Map<String,String> values = new HashMap<>();
+        Map<String,Object> values = new HashMap<>();
         for (String key : Arrays.asList("sdxECType","sdxECPlan","ClassCCMAttr","Synopsis","Owner","sdxMissing"))
             values.put(key, "copied");
+        values.putAll(c.sourceFields);
         return values;
     }
     public void createObject(Context c, String type, String name, String rev, String policy, String vault) {
         if (!name.startsWith("SDXEC-TMP-NW-")) throw new AssertionError(name);
         id = "new";
+        for (String key : c.sourceFields.keySet()) c.target.put(key, "");
+        for (String key : Arrays.asList("sdxECPlanText","sdxECReasonText","sdxECConditionText"))
+            c.target.put(key, "stale");
         c.name = c.failNumber ? name : policy.substring(3) + "-N2612140001";
         for (String key : Arrays.asList("sdxECPlan","ClassCCMAttr","Synopsis","Owner")) c.target.put(key,"");
     }

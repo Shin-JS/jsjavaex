@@ -12,7 +12,7 @@ public class DomainRelationship {
         String[] ends = c.links.get(id).split(",");
         Map<String,String> row = new HashMap<>();
         row.put("id", id);
-        row.put("type", "class".equals(id) ? "Classified Item" : "Test");
+        row.put("type", "class".equals(id) ? "Classified Item" : "denied".equals(id) ? "Other" : "Test");
         row.put("from.id", ends[0]);
         row.put("to.id", ends[1]);
         row.keySet().retainAll(fields);
@@ -26,5 +26,6 @@ public class DomainRelationship {
         String[] ends = c.links.get(id).split(",");
         ends[index] = target.getId(c);
         c.links.put(id, String.join(",",ends));
+        if (c.revertFirst && c.moves == 2) c.links.put("a","src,left");
     }
 }

@@ -25,12 +25,49 @@ public class CreateFromSourceTest {
 
     public static void main(String[] args) {
         Logger.getLogger("sdx.createEcrEco").setLevel(Level.OFF);
+        System.clearProperty("sdx.ec.movableRelationships");
+        Context unset = fixture();
+        assert "CONNECTION_SELECTION".equals(run(unset,"ECN","a").get("failedStage"));
+        assert unset.moves == 0 && unset.name == null && unset.aborted;
+        assert "SUCCESS".equals(run(fixture(),"ECR").get("status"));
+        System.setProperty("sdx.ec.movableRelationships","Test One, Test, Classified Item");
+        Context denied = fixture();
+        denied.links.put("denied","src,other");
+        assert "FAIL".equals(run(denied,"ECN","a","denied").get("status"));
+        assert denied.moves == 0 && denied.aborted && denied.name == null;
+
+        Context reverted = fixture();
+        reverted.revertFirst = true;
+        assert "MOVE_CONNECTIONS".equals(run(reverted,"ECO","a","b").get("failedStage"));
+        assert reverted.moves == 2 && reverted.aborted && reverted.links.equals(fixture().links);
+
+        Context rich = fixture();
+        rich.sourceFields.put("sdxECPlan","<p>변경 &amp; 개선<br>두 번째</p><p>완료</p>");
+        rich.sourceFields.put("sdxECPlanText","");
+        rich.sourceFields.put("sdxECReason","<p><b>사유</b>&nbsp;확인</p>");
+        rich.sourceFields.put("sdxECReasonText","incorrect");
+        rich.sourceFields.put("sdxECCondition","<p>&nbsp;</p>");
+        rich.sourceFields.put("sdxECInternalFlag","do not copy");
+        rich.sourceFields.put("sdxECModelProjectName","Project");
+        assert "SUCCESS".equals(run(rich,"ECN").get("status"));
+        assert "변경 & 개선\n두 번째\n완료".equals(rich.target.get("sdxECPlanText")) : rich.target;
+        assert rich.sourceFields.get("sdxECPlan").equals(rich.target.get("sdxECPlan"));
+        assert "사유 확인".equals(rich.target.get("sdxECReasonText"));
+        assert "".equals(rich.target.get("sdxECConditionText"));
+        assert "".equals(rich.target.get("sdxECInternalFlag"));
+        assert "Project".equals(rich.target.get("sdxECModelProjectName"));
+
+        Context invalid = fixture();
+        invalid.sourceFields.put("sdxECModel",Arrays.asList("multi"));
+        assert "COPY_ATTRIBUTES".equals(run(invalid,"ECR","a").get("failedStage"));
+        assert invalid.aborted && invalid.moves == 0;
         for (String source : Arrays.asList("sdxECR","sdxECO")) {
             for (String kind : Arrays.asList("ECR","ECO","ECN")) {
                 Context c = fixture();
                 c.policy = source;
                 Map<String,String> result = run(c,kind,"a","b");
                 assert "SUCCESS".equals(result.get("status")) && "new".equals(result.get("id"));
+                assert !result.containsKey("failedStage");
                 assert "2".equals(result.get("movedCount")) && c.tx == 0;
                 assert "new,left".equals(c.links.get("a")) && "right,new".equals(c.links.get("b"));
                 assert "src,stay".equals(c.links.get("keep"));
@@ -70,6 +107,6 @@ public class CreateFromSourceTest {
         assert "SUCCESS".equals(new sdxEcrEcoCreateService_mxJPO(c,null)
                 .createEcrEco(c,new String[]{"packed"}).get("status"));
         assert "REST 등록".equals(c.target.get("Synopsis"));
-        System.out.println("PASS: six conversions, selected endpoints, rollback, validation and original entry point");
+        System.out.println("PASS: six conversions, allowlist, HTML, final endpoints, rollback, validation and original entry point");
     }
 }
