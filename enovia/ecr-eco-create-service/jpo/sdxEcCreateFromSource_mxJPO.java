@@ -25,9 +25,6 @@ import java.util.logging.Logger;
 public class sdxEcCreateFromSource_mxJPO {
     // Exact schema names only. Set here or via the server JVM, never from the request.
     private static final String MOVABLE_RELATIONSHIPS = "";
-    private static final List<String> COPY_FIELDS = Arrays.asList(
-            "Synopsis", "sdxECModel", "sdxECModelStep", "sdxECModelCategory",
-            "sdxECModelProduct", "sdxECModelProjectName", "sdxECModelProjectCode");
     private static final List<String> RICH_FIELDS = Arrays.asList(
             "sdxECPlan", "sdxECReason", "sdxECCondition");
 
@@ -205,8 +202,8 @@ public class sdxEcCreateFromSource_mxJPO {
         for (Object key : original.keySet()) {
             if (!(key instanceof String) || !available.containsKey(key)) continue;
             String name = (String) key;
-            boolean rich = RICH_FIELDS.contains(name);
-            if (!rich && !COPY_FIELDS.contains(name) && !name.endsWith("CCMAttr")) continue;
+            // Keep the requested kind and the normalized organization used for numbering.
+            if ("sdxECType".equals(name) || "sdxECOrganization".equals(name)) continue;
             Object raw = original.get(name);
             if (raw == null) continue;
             if (!(raw instanceof String)) {
@@ -214,11 +211,15 @@ public class sdxEcCreateFromSource_mxJPO {
             }
             String value = (String) raw;
             if (!value.equals(available.get(name))) values.put(name, value);
+        }
+        // Derive plain text last so stale source Text fields cannot override the HTML.
+        for (String name : RICH_FIELDS) {
             String textName = name + "Text";
-            if (rich && available.containsKey(textName)) {
-                String text = plainText(value);
-                if (!text.equals(available.get(textName))) values.put(textName, text);
-            }
+            if (!available.containsKey(name) || !available.containsKey(textName)
+                    || original.get(name) == null) continue;
+            String text = plainText((String) original.get(name));
+            if (text.equals(available.get(textName))) values.remove(textName);
+            else values.put(textName, text);
         }
         if (!values.isEmpty()) target.setAttributeValues(context, values);
         String description = source.getInfo(context, DomainObject.SELECT_DESCRIPTION);

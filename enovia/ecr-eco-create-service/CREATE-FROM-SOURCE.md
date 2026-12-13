@@ -37,16 +37,17 @@ String newId = (String) result.get("id");
 
 1. 원본의 sdxECOrganization으로 임시 이름을 만들어 생성한다. 대상 정책의 최초 성숙도를 사용하고 Create Action 채번 결과를 확인한다. 원본의 성숙도와 소유자를 복사하지 않는다.
 2. 기존 생성 서비스와 동일하게 EC Library 하위의 활성 EC_사업부 분류 한 개를 적용한다. 기존 JPO의 ClassUsage 조건은 Definition이다.
-3. 분류 적용 후 양쪽 getAttributeMap에 존재하는 문자열 속성 중 아래 항목을 복사한다. 그 외 업무 속성은 확인 후 JPO 상단의 COPY_FIELDS에 추가한다. sdxECType과 sdxECOrganization은 생성 시 설정한 값을 유지한다. 복사 대상에 문자열이 아닌 값이 있거나 저장에 실패하면 전체 작업을 취소한다.
+3. 분류 적용 후 양쪽 getAttributeMap에 있는 모든 공통 문자열 속성을 복사한다. 빈 문자열도 반영하며 null은 건너뛴다. sdxECType과 sdxECOrganization은 생성 시 설정한 값을 유지한다. 복사 대상에 문자열이 아닌 값이 있거나 저장에 실패하면 전체 작업을 취소한다.
 4. 지정 ID마다 원본 쪽만 setFromObject 또는 setToObject로 변경한다. 모든 이동이 끝나면 커밋 전에 각 ID의 관계 타입, 방향, 상대 객체와 새 Bus를 재확인한다. 불일치하면 생성과 이전 이동을 한 트랜잭션에서 취소한다. 별도 권한 상승은 없다.
 
 | 항목 | 처리 방식 |
 |---|---|
 | Synopsis, Description | 제목과 설명을 복사한다. Description은 별도로 저장한다. |
+| 일반 속성 | 신규 Bus에도 있는 업무 속성 전체가 대상이다. 결재 관련 속성도 포함한다. |
 | 대표모델 | sdxECModel, sdxECModelStep, sdxECModelCategory, sdxECModelProduct, sdxECModelProjectName, sdxECModelProjectCode |
-| 분류 속성 | 공통 CCMAttr 접미어 속성 |
+| 분류 속성 | 접미사와 관계없이 공통 분류 속성 전체 |
 | 리치 텍스트 | sdxECPlan, sdxECReason, sdxECCondition의 HTML을 유지하고 대상에 대응하는 Text 속성이 있으면 HTML에서 다시 추출한다. |
-| 제외 | 기타 일반 속성, 파일, 이력, 미선택 연결 |
+| 제외 | 신규 Bus에 없는 속성, 파일, 이력, 미선택 연결 |
 
 ## 12월 14일 로컬 검증
 
@@ -54,7 +55,7 @@ String newId = (String) result.get("id");
 - 허용하지 않은 관계 ID를 전달해 생성 전 거부되는지 확인한다. 서버 JDK의 java.desktop 모듈과 CKEditor 표, 목록, 줄바꿈의 PlainText 결과도 확인한다.
 - 테스트용 원본에서 연결 ID, From, To, 관계 속성을 기록한다. 일부만 선택해 이동 후 같은 ID와 관계 속성, 반대편 객체, 미선택 연결, 원본 분류가 유지되는지 비교한다.
 - 이동 불가한 두 번째 연결로 실패시켜 신규 Bus와 첫 번째 이동이 모두 취소되는지 확인한다. 실제 관계의 방향 제약과 트리거, 동시 요청은 서버에서 검증한다.
-- 원본별로 제목, 대표모델, 리치 텍스트와 분류 속성을 비교하고 대상에 복사하면 안 되는 업무 속성이 있으면 copyAttributes에서 제외한다.
+- 원본별로 제목, 대표모델, 리치 텍스트와 분류 속성을 비교하고 신규 정책의 초기 상태와 새 번호가 유지되는지 확인한다.
 
 ## 모의 테스트
 

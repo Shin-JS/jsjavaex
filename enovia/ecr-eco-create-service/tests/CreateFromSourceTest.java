@@ -46,15 +46,24 @@ public class CreateFromSourceTest {
         rich.sourceFields.put("sdxECPlanText","");
         rich.sourceFields.put("sdxECReason","<p><b>사유</b>&nbsp;확인</p>");
         rich.sourceFields.put("sdxECReasonText","incorrect");
-        rich.sourceFields.put("sdxECCondition","<p>&nbsp;</p>");
-        rich.sourceFields.put("sdxECInternalFlag","do not copy");
+        rich.sourceFields.put("sdxECInternalFlag","Y");
+        rich.sourceFields.put("Custom Field","일반 속성");
+        rich.sourceFields.put("sdxECOrganization"," nw ");
+        rich.sourceFields.put("sdxECConditionText","old");
+        rich.sourceFields.put("sdxECCondition","<p>stale</p>");
         rich.sourceFields.put("sdxECModelProjectName","Project");
         assert "SUCCESS".equals(run(rich,"ECN").get("status"));
         assert "변경 & 개선\n두 번째\n완료".equals(rich.target.get("sdxECPlanText")) : rich.target;
         assert rich.sourceFields.get("sdxECPlan").equals(rich.target.get("sdxECPlan"));
         assert "사유 확인".equals(rich.target.get("sdxECReasonText"));
-        assert "".equals(rich.target.get("sdxECConditionText"));
-        assert "".equals(rich.target.get("sdxECInternalFlag"));
+        assert "stale".equals(rich.target.get("sdxECConditionText"));
+        assert "Y".equals(rich.target.get("sdxECInternalFlag"));
+        assert "일반 속성".equals(rich.target.get("Custom Field"));
+        assert "NW".equals(rich.target.get("sdxECOrganization"));
+        Context empty = fixture();
+        empty.sourceFields.put("sdxECCondition","<p>&nbsp;</p>");
+        assert "SUCCESS".equals(run(empty,"ECO").get("status"));
+        assert "".equals(empty.target.get("sdxECConditionText"));
         assert "Project".equals(rich.target.get("sdxECModelProjectName"));
 
         Context invalid = fixture();
@@ -75,7 +84,7 @@ public class CreateFromSourceTest {
                 assert "original".equals(c.description) && c.classified;
                 for (String key : Arrays.asList("Synopsis","ClassCCMAttr","sdxECPlan"))
                     assert "copied".equals(c.target.get(key));
-                assert "".equals(c.target.get("Owner")) && !c.target.containsKey("sdxMissing");
+                assert "copied".equals(c.target.get("Owner")) && !c.target.containsKey("sdxMissing");
             }
         }
         for (String id : Arrays.asList("other","loop","a","class","missing","")) {
@@ -114,6 +123,6 @@ public class CreateFromSourceTest {
         JPO.args = plain;
         assert "FAIL".equals(new sdxEcrEcoCreateService_mxJPO(c,null)
                 .createEcrEco(c,new String[]{"packed"}).get("status"));
-        System.out.println("PASS: six conversions, allowlist, HTML, final endpoints, rollback, validation and original entry point");
+        System.out.println("PASS: six conversions, common attributes, relationship allowlist, HTML, final endpoints, rollback, validation and original entry point");
     }
 }
