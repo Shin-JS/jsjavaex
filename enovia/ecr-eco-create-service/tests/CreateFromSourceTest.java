@@ -20,11 +20,11 @@ public class CreateFromSourceTest {
         input.put("changeKind",kind);
         if (ids != null) input.put("connectionIds", Arrays.asList(ids));
         JPO.args = input;
-        return new sdxEcrEcoCreateService_mxJPO(c,null).createFromSource(c,new String[]{"packed"});
+        return new sdxEcCreateFromSource_mxJPO(c,null).createFromSource(c,new String[]{"packed"});
     }
 
     public static void main(String[] args) {
-        Logger.getLogger("sdx.createEcrEco").setLevel(Level.OFF);
+        Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
         System.clearProperty("sdx.ec.movableRelationships");
         Context unset = fixture();
         assert "CONNECTION_SELECTION".equals(run(unset,"ECN","a").get("failedStage"));
@@ -99,14 +99,21 @@ public class CreateFromSourceTest {
         c = fixture();
         c.tx = 1;
         assert "FAIL".equals(run(c,"ECO","a").get("status")) && !c.aborted && c.tx == 1;
-        c = fixture();
         Map<String,String> plain = new HashMap<>();
         plain.put("organization","NW");
-        plain.put("changeKind","ECR");
+        for (String kind : Arrays.asList("ECR", "ECO")) {
+            c = fixture();
+            plain.put("changeKind",kind);
+            JPO.args = plain;
+            assert "SUCCESS".equals(new sdxEcrEcoCreateService_mxJPO(c,null)
+                    .createEcrEco(c,new String[]{"packed"}).get("status"));
+            assert "REST 등록".equals(c.target.get("Synopsis"));
+            assert c.moves == 0;
+        }
+        plain.put("changeKind","ECN");
         JPO.args = plain;
-        assert "SUCCESS".equals(new sdxEcrEcoCreateService_mxJPO(c,null)
+        assert "FAIL".equals(new sdxEcrEcoCreateService_mxJPO(c,null)
                 .createEcrEco(c,new String[]{"packed"}).get("status"));
-        assert "REST 등록".equals(c.target.get("Synopsis"));
         System.out.println("PASS: six conversions, allowlist, HTML, final endpoints, rollback, validation and original entry point");
     }
 }

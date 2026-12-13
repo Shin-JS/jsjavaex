@@ -1,6 +1,8 @@
 # ECR·ECO 원본에서 신규 변경 객체 생성
 
-`sdxEcrEcoCreateService.createFromSource`는 원본 Bus를 유지하고 선택한 연결의 원본 쪽 끝을 새 Bus로 바꾼다. 연결 ID는 관계 인스턴스의 ID다. 상대 Bus ID나 Relationship 스키마명은 입력하지 않는다.
+`sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결의 원본 쪽 끝을 새 Bus로 바꾼다. 연결 ID는 관계 인스턴스의 ID다. 상대 Bus ID나 Relationship 스키마명은 입력하지 않는다.
+
+기존 일반 생성 JPO는 그대로 둔다. 원본 기반 생성은 `sdxEcCreateFromSource_mxJPO.java`를 별도 JPO로 등록해 호출한다. 두 JPO는 서로 호출하지 않는다.
 
 ## 이동할 관계 설정
 
@@ -18,7 +20,7 @@ input.put("sourceId", sourceId);
 input.put("changeKind", "ECN");
 input.put("connectionIds", new ArrayList<>(Arrays.asList(connectionId1, connectionId2)));
 
-Map<?, ?> result = (Map<?, ?>) JPO.invoke(context, "sdxEcrEcoCreateService", null,
+Map<?, ?> result = (Map<?, ?>) JPO.invoke(context, "sdxEcCreateFromSource", null,
         "createFromSource", JPO.packArgs(input), Map.class);
 if (!"SUCCESS".equals(result.get("status"))) {
     throw new IllegalStateException("변경 객체 생성 및 관계 이동 실패 " + result.get("failedStage"));
@@ -28,8 +30,8 @@ String newId = (String) result.get("id");
 
 - 원본 타입은 `sdxECChangeAction`, 정책은 `sdxECR` 또는 `sdxECO`다. 대상은 같은 타입에 ECR, ECO, ECN 중 하나를 지정한다.
 - `connectionIds`는 필수다. 이동 없이 생성하려면 빈 `ArrayList<String>`을 전달한다. ID 누락, 중복, 다른 객체 간 연결, 양쪽이 모두 원본인 연결, Classified Item과 Subclass는 거부한다.
-- 성공 결과에는 status, id, name, movedCount가 문자열로 담긴다. 실패 시 status는 FAIL, id는 null이다. 실패 단계는 failedStage에 담긴다. 상세 원인은 서버의 sdx.createEcrEco 로그에서 확인한다.
-- 기존 `createEcrEco` 호출은 organization과 changeKind(ECR 또는 ECO)를 그대로 사용한다.
+- 성공 결과에는 status, id, name, movedCount가 문자열로 담긴다. 실패 시 status는 FAIL, id는 null이다. 실패 단계는 failedStage에 담긴다. 상세 원인은 서버의 sdx.createFromSource 로그에서 확인한다.
+- 기존 `sdxEcrEcoCreateService.createEcrEco` 호출은 organization과 changeKind(ECR 또는 ECO)를 그대로 사용한다.
 
 ## 처리 기준
 
