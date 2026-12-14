@@ -5,7 +5,9 @@ public class Context {
     public static final int TRANSACTION_TYPE_INACTIVE = 0;
     public int tx, moves, commits, creates, duplicateAt, omitAt;
     public List<Integer> reads = new ArrayList<>();
-    public boolean changeNext;
+    public boolean changeNext, failDisconnect, failAttributes, restoreOriginal, corruptAttributes;
+    public Map<String,Map<String,Object>> attrs = new HashMap<>(), attrBackup;
+    public List<String> events = new ArrayList<>();
     public Map<String,Object> sourceFields = new HashMap<>();
     public boolean revertFirst;
     public boolean aborted, classified, failSecond, failNumber;

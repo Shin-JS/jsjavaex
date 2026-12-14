@@ -52,7 +52,8 @@ public class CreateFromSourceTest {
             bom.links.put("bom1","src,left");
             bom.links.put("bom2","right,src");
             assert "2".equals(request(bom,kind,"left,right","2","sdxECBSheetBOM").get("movedCount"));
-            assert "new,left".equals(bom.links.get("bom1")) && "right,new".equals(bom.links.get("bom2"));
+            assert "new,left".equals(bom.links.get("bomNew1")) && "right,new".equals(bom.links.get("bomNew2"));
+            assert !bom.links.containsKey("bom1") && !bom.links.containsKey("bom2");
             assert "src,left".equals(bom.links.get("a"));
         }
         Context mixed = fixture();
@@ -73,7 +74,7 @@ public class CreateFromSourceTest {
         }
         Context repeated = fixture();
         assert "1".equals(request(repeated,"ECO","left, left","2").get("movedCount"));
-        assert repeated.moves == 1 && "new,left".equals(repeated.links.get("a"));
+        assert repeated.moves == 1 && "new,left".equals(repeated.links.get("new1"));
         for (String endpoints : Arrays.asList("src,left", "left,src")) {
             Context ambiguous = fixture();
             ambiguous.links.put("second", endpoints);
@@ -102,7 +103,7 @@ public class CreateFromSourceTest {
             assert bulk.moves == count && bulk.creates == 1 && bulk.commits == 1;
             assert "src,stay".equals(bulk.links.get("keep"));
             for (int i = 0; i < count; i++) {
-                assert (i % 2 == 0 ? "new,p" + i : "p" + i + ",new").equals(bulk.links.get("rel" + i));
+                assert (i % 2 == 0 ? "new,p" + i : "p" + i + ",new").equals(bulk.links.get("new" + (i + 1)));
             }
             List<Integer> batches = new ArrayList<>();
             for (int i = 0; i < count; i += 500) batches.add(Math.min(500, count - i));
@@ -130,6 +131,19 @@ public class CreateFromSourceTest {
         denied.links.put("denied","src,other");
         assert "FAIL".equals(run(denied,"ECN","left","other").get("status"));
         assert denied.moves == 0 && denied.aborted && denied.name == null;
+
+        for (String failure : List.of("disconnect","connect","attributes","restore","corrupt")) {
+            Context failed = fixture();
+            failed.attrs.put("a", Map.of("Order","10"));
+            failed.failDisconnect = failure.equals("disconnect");
+            failed.failSecond = failure.equals("connect");
+            failed.failAttributes = failure.equals("attributes");
+            failed.restoreOriginal = failure.equals("restore");
+            failed.corruptAttributes = failure.equals("corrupt");
+            assert "MOVE_CONNECTIONS".equals(run(failed,"ECN","left","right").get("failedStage"));
+            assert failed.aborted && failed.commits == 0 && failed.name == null;
+            assert failed.links.equals(fixture().links) && failed.attrs.equals(Map.of("a",Map.of("Order","10")));
+        }
 
         Context reverted = fixture();
         reverted.revertFirst = true;
@@ -178,11 +192,17 @@ public class CreateFromSourceTest {
             for (String kind : Arrays.asList("ECR","ECO","ECN")) {
                 Context c = fixture();
                 c.policy = source;
+                c.attrs.put("a", Map.of("Note", "한글", "Order", "3"));
+                c.attrs.put("b", Map.of("Note", "other"));
                 Map<String,String> result = run(c,kind,"left","right");
                 assert "SUCCESS".equals(result.get("status")) && "new".equals(result.get("id"));
                 assert !result.containsKey("failedStage");
                 assert "2".equals(result.get("movedCount")) && c.tx == 0;
-                assert "new,left".equals(c.links.get("a")) && "right,new".equals(c.links.get("b"));
+                assert "new,left".equals(c.links.get("new1")) && "right,new".equals(c.links.get("new2"));
+                assert !c.links.containsKey("a") && !c.links.containsKey("b");
+                assert c.events.equals(List.of("disconnect a","connect new1","disconnect b","connect new2"));
+                assert c.attrs.get("new1").equals(c.attrBackup.get("a"));
+                assert c.attrs.get("new2").equals(c.attrBackup.get("b"));
                 assert "src,stay".equals(c.links.get("keep"));
                 assert kind.equals(c.target.get("sdxECType")) && "NW".equals(c.target.get("sdxECOrganization"));
                 assert "original".equals(c.description) && c.classified;

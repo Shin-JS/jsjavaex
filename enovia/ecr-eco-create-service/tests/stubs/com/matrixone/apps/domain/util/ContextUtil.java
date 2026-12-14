@@ -3,10 +3,12 @@ import matrix.db.Context;
 public class ContextUtil {
     public static void startTransaction(Context c, boolean update) {
         c.tx = 1;
+        c.attrBackup = new java.util.HashMap<>(c.attrs);
         c.backup = new java.util.HashMap<>(c.links);
     }
     public static void abortTransaction(Context c) {
         c.links = c.backup;
+        c.attrs = c.attrBackup;
         c.target.clear();
         c.name = null;
         c.tx = 0;

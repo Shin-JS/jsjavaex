@@ -25,14 +25,34 @@ public class DomainRelationship {
         }
         return rows;
     }
-    public static void setFromObject(Context c, String id, DomainObject target) { move(c,id,target,0); }
-    public static void setToObject(Context c, String id, DomainObject target) { move(c,id,target,1); }
-    private static void move(Context c, String id, DomainObject target, int index) {
-        if (++c.moves == 2 && c.failSecond) throw new IllegalStateException("Simulated failure");
-        String[] ends = c.links.get(id).split(",");
-        ends[index] = target.getId(c);
-        c.links.put(id, String.join(",",ends));
+    private final String id;
+    public DomainRelationship(String id) { this.id = id; }
+    public Map<String,Object> getAttributeMap(Context c, boolean hidden) {
+        assert hidden && c.links.containsKey(id);
+        return c.attrs.getOrDefault(id, Collections.emptyMap());
+    }
+    public void setAttributeValues(Context c, Map<String,Object> values) {
+        if (c.failAttributes) throw new IllegalStateException("Attribute failure");
+        c.attrs.computeIfAbsent(id, k -> new HashMap<>()).putAll(values);
+    }
+    public static void disconnect(Context c, String id) {
+        if (c.failDisconnect) throw new IllegalStateException("Disconnect failure");
+        if (c.links.remove(id) == null) throw new IllegalStateException("Missing link");
+        c.attrs.remove(id);
+        c.events.add("disconnect " + id);
+    }
+    public static Map<String,String> connect(Context c, DomainObject object, String type,
+                                             boolean isFrom, String[] peers) {
+        assert peers.length == 1;
+        String current = object.getId(c);
+        String key = ("sdxECBSheetBOM".equals(type) ? "bomNew" : "new") + (++c.moves);
+        c.events.add("connect " + key);
+        if (c.moves == 2 && c.failSecond) throw new IllegalStateException("Simulated failure");
+        c.links.put(key, isFrom ? current + "," + peers[0] : peers[0] + "," + current);
         if (c.changeNext && c.moves == 1) c.links.put("b","changed,src");
-        if (c.revertFirst && c.moves == 2) c.links.put("a","src,left");
+        if (c.revertFirst && c.moves == 2) c.links.put("new1","wrong,left");
+        if (c.restoreOriginal) c.links.put("restored","src,left");
+        if (c.corruptAttributes && c.moves == 2) c.attrs.remove("new1");
+        return Map.of(peers[0], key);
     }
 }
