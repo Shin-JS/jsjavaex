@@ -1,6 +1,6 @@
 # ECR·ECO·ECN 원본에서 신규 변경 객체 생성
 
-`sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결의 원본 쪽 끝을 새 Bus로 바꾼다. 선택한 상대 Bus의 object ID를 targetObjectIds로 전달한다. 기존 connectionIds 입력은 지원하지 않는다.
+`sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결을 해제한 뒤 새 Bus에 같은 방향으로 다시 연결한다. Connection ID가 새로 발급된다. 선택한 상대 Bus의 object ID를 targetObjectIds로 전달한다. 기존 connectionIds 입력은 지원하지 않는다.
 
 기존 일반 생성 JPO는 그대로 둔다. 원본 기반 생성은 `sdxEcCreateFromSource_mxJPO.java`를 별도 JPO로 등록해 호출한다. 두 JPO는 서로 호출하지 않는다.
 
@@ -51,7 +51,7 @@ String newId = (String) result.get("id");
 1. 원본의 sdxECOrganization으로 임시 이름을 만들어 생성한다. 대상 정책의 최초 성숙도를 사용하고 Create Action 채번 결과를 확인한다. 원본의 성숙도와 소유자를 복사하지 않는다.
 2. 기존 생성 서비스와 동일하게 EC Library 하위의 활성 EC_사업부 분류 한 개를 적용한다. 기존 JPO의 ClassUsage 조건은 Definition이다.
 3. 분류 적용 후 양쪽 getAttributeMap에 있는 모든 공통 문자열 속성을 복사한다. 빈 문자열도 반영하며 null은 건너뛴다. sdxECType과 sdxECOrganization은 생성 시 설정한 값을 유지한다. 복사 대상에 문자열이 아닌 값이 있거나 저장에 실패하면 전체 작업을 취소한다.
-4. 연결 ID로 수행하는 생성 전 검증과 최종 검증은 각각 최대 500건씩 처리한다. 결과를 ID로 대조하고 누락 및 중복을 거부한다. 각 이동 직전에 해당 연결의 양 끝과 타입을 개별 재확인하고 원본 쪽만 setFromObject 또는 setToObject로 변경한다. 모든 이동이 끝나면 커밋 전에 각 ID의 관계 타입, 방향, 상대 객체와 새 Bus를 재확인한다. 불일치하면 생성과 이전 이동을 한 트랜잭션에서 취소한다. 별도 권한 상승은 없다.
+4. 연결 ID로 수행하는 생성 전 검증과 최종 검증은 각각 최대 500건씩 처리한다. 결과를 ID로 대조하고 누락 및 중복을 거부한다. 각 이동 직전에 양 끝과 타입을 확인하고 숨김 속성을 포함한 관계 속성을 읽는다. disconnect 후 connect로 재연결하고 새 연결의 값과 다른 속성만 복사한다. Connect 트리거 실행 시점에는 복사가 끝나지 않았다. 커밋 전에 원본에서 선택한 연결이 사라졌는지 확인하고 새 ID로 관계 타입, 방향, 상대 객체, 새 Bus와 복사한 속성을 검증한다. 불일치하면 생성과 이전 이동을 한 트랜잭션에서 취소한다. 별도 권한 상승은 없다.
 
 | 항목 | 처리 방식 |
 |---|---|
@@ -66,7 +66,7 @@ String newId = (String) result.get("id");
 
 - 서버 SDK로 JPO를 컴파일하고 sdxECN 정책 및 sdxEcrNumbering의 즉시 실행 Create Action 등록을 확인한다.
 - 연결이 없는 대상 Bus ID를 전달해 생성 전 거부되는지 확인한다. 서버 JDK의 java.desktop 모듈과 CKEditor 표, 목록, 줄바꿈의 PlainText 결과도 확인한다.
-- 테스트용 원본에서 연결 ID, From, To, 관계 속성을 기록한다. 일부만 선택해 이동 후 같은 ID와 관계 속성, 반대편 객체, 미선택 연결, 원본 분류가 유지되는지 비교한다.
+- 테스트용 원본에서 연결 ID, From, To, 관계 속성을 기록한다. 일부만 선택해 이동 후 기존 ID가 없어지고 새 ID가 발급되었는지 확인한다. 관계 속성, 반대편 객체, 미선택 연결, 원본 분류가 유지되는지 비교한다.
 - 이동 불가한 두 번째 연결로 실패시켜 신규 Bus와 첫 번째 이동이 모두 취소되는지 확인한다. 실제 관계의 방향 제약과 트리거, 동시 요청은 서버에서 검증한다.
 - 원본별로 제목, 대표모델, 리치 텍스트와 분류 속성을 비교하고 신규 정책의 초기 상태와 새 번호가 유지되는지 확인한다.
 

@@ -121,11 +121,11 @@ public class sdxEcCreateFromSource_mxJPO {
                     && !"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
                 throw new IllegalArgumentException("Expected relationshipType sdxECBSheetItem or sdxECBSheetBOM");
             }
+            StringList busFields = new StringList();
+            busFields.add(DomainObject.SELECT_ID);
+            StringList relFields = new StringList();
+            relFields.add("id[connection]");
             if (!byTarget.isEmpty()) {
-                StringList busFields = new StringList();
-                busFields.add(DomainObject.SELECT_ID);
-                StringList relFields = new StringList();
-                relFields.add("id[connection]");
                 MapList links = source.getRelatedObjects(context, (String) requestedType, "*",
                         busFields, relFields, true, true, (short) 1, null, null, 0);
                 for (Object link : links) {
@@ -313,6 +313,8 @@ public class sdxEcCreateFromSource_mxJPO {
             if (description != null) created.setDescription(context, description);
 
             stage = "MOVE_CONNECTIONS";
+            Map<String, String[]> replacements = new LinkedHashMap<>();
+            Map<String, Map<?, ?>> savedAttributes = new HashMap<>();
             // A previous move can trigger a change to a later connection.
             for (String relId : connectionIds) {
                 String[] ends = connections.get(relId);
@@ -323,15 +325,46 @@ public class sdxEcCreateFromSource_mxJPO {
                         || !ends[0].equals(row.get("from.id")) || !ends[1].equals(row.get("to.id"))) {
                     throw new IllegalStateException("Connection changed before transfer: " + relId);
                 }
-                if (sourceId.equals(ends[0])) {
-                    DomainRelationship.setFromObject(context, relId, created);
-                    ends[0] = id;
-                } else {
-                    DomainRelationship.setToObject(context, relId, created);
-                    ends[1] = id;
+                Map<?, ?> attributes = new HashMap<>(new DomainRelationship(relId).getAttributeMap(context, true));
+                boolean sourceFrom = sourceId.equals(ends[0]);
+                String peerId = sourceFrom ? ends[1] : ends[0];
+                DomainRelationship.disconnect(context, relId);
+                Map<?, ?> connected = DomainRelationship.connect(context, created, ends[2],
+                        sourceFrom, new String[] {peerId});
+                String newRelId = (String) connected.get(peerId);
+                if (newRelId == null || newRelId.trim().isEmpty() || connections.containsKey(newRelId)
+                        || replacements.containsKey(newRelId)) {
+                    throw new IllegalStateException("Invalid replacement for connection: " + relId);
+                }
+                if (!attributes.isEmpty()) {
+                    DomainRelationship replacement = new DomainRelationship(newRelId);
+                    Map<?, ?> defaults = replacement.getAttributeMap(context, true);
+                    Map<String, Object> changes = new HashMap<>();
+                    for (Map.Entry<?, ?> attribute : attributes.entrySet()) {
+                        String key = (String) attribute.getKey();
+                        if (!java.util.Objects.equals(attribute.getValue(), defaults.get(key))) {
+                            changes.put(key, attribute.getValue());
+                        }
+                    }
+                    if (!changes.isEmpty()) replacement.setAttributeValues(context, changes);
+                    savedAttributes.put(newRelId, attributes);
+                }
+                replacements.put(newRelId, new String[] {
+                        sourceFrom ? id : ends[0], sourceFrom ? ends[1] : id, ends[2]});
+            }
+
+            // A trigger may have reattached a selected target to the source.
+            if (!byTarget.isEmpty()) {
+                MapList remaining = source.getRelatedObjects(context, (String) requestedType, "*",
+                        busFields, relFields, true, true, (short) 1, null, null, 0);
+                for (Object link : remaining) {
+                    if (byTarget.containsKey(((Map<?, ?>) link).get(DomainObject.SELECT_ID))) {
+                        throw new IllegalStateException("Selected target still connected to source");
+                    }
                 }
             }
 
+            connectionIds = replacements.keySet().toArray(new String[0]);
             // Verify every expected endpoint after all moves, before the single commit.
             for (int start = 0; start < connectionIds.length; start += BATCH_SIZE) {
                 int end = Math.min(start + BATCH_SIZE, connectionIds.length);
@@ -342,10 +375,15 @@ public class sdxEcCreateFromSource_mxJPO {
                     Map<?, ?> row = (Map<?, ?>) item;
                     String relId = (String) row.get("id");
                     if (!pending.remove(relId)) throw new IllegalStateException("Unexpected connection: " + relId);
-                    String[] expected = connections.get(relId);
+                    String[] expected = replacements.get(relId);
                     if (!expected[2].equals(row.get("type")) || !expected[0].equals(row.get("from.id"))
                             || !expected[1].equals(row.get("to.id"))) {
                         throw new IllegalStateException("Connection transfer failed: " + relId);
+                    }
+                    Map<?, ?> saved = savedAttributes.get(relId);
+                    if (saved != null && !new DomainRelationship(relId).getAttributeMap(context, true)
+                            .entrySet().containsAll(saved.entrySet())) {
+                        throw new IllegalStateException("Connection attributes changed: " + relId);
                     }
                 }
                 if (!pending.isEmpty()) throw new IllegalStateException("Missing connection: " + pending.iterator().next());
@@ -360,7 +398,7 @@ public class sdxEcCreateFromSource_mxJPO {
             result.put("id", id);
             result.remove("failedStage");
             result.put("name", name);
-            result.put("movedCount", Integer.toString(connections.size()));
+            result.put("movedCount", Integer.toString(replacements.size()));
         } catch (Exception failure) {
             result.put("failedStage", stage);
             logger.log(Level.WARNING, "Could not create change action at " + stage, failure);
