@@ -174,7 +174,7 @@ public class CreateFromSourceTest {
         invalid.sourceFields.put("sdxECModel",Arrays.asList("multi"));
         assert "COPY_ATTRIBUTES".equals(run(invalid,"ECR","left").get("failedStage"));
         assert invalid.aborted && invalid.moves == 0;
-        for (String source : Arrays.asList("sdxECR","sdxECO")) {
+        for (String source : Arrays.asList("sdxECR","sdxECO","sdxECN")) {
             for (String kind : Arrays.asList("ECR","ECO","ECN")) {
                 Context c = fixture();
                 c.policy = source;
@@ -204,7 +204,7 @@ public class CreateFromSourceTest {
         c.failNumber = true;
         assert "FAIL".equals(run(c,"ECO","left").get("status")) && c.moves == 0 && c.aborted;
         c = fixture();
-        c.policy = "sdxECN";
+        c.policy = "sdxUnknown";
         assert "FAIL".equals(run(c,"ECO").get("status"));
         assert "FAIL".equals(run(fixture(),"BAD").get("status"));
         assert "FAIL".equals(run(fixture(),"ECR",(String[]) null).get("status"));
@@ -227,6 +227,6 @@ public class CreateFromSourceTest {
         JPO.args = plain;
         assert "FAIL".equals(new sdxEcrEcoCreateService_mxJPO(c,null)
                 .createEcrEco(c,new String[]{"packed"}).get("status"));
-        System.out.println("PASS: six conversions, common attributes, relationship allowlist, HTML, final endpoints, rollback, validation and original entry point");
+        System.out.println("PASS: nine conversions, common attributes, relationship allowlist, HTML, final endpoints, rollback, validation and original entry point");
     }
 }

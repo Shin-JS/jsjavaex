@@ -83,8 +83,9 @@ public class sdxEcCreateFromSource_mxJPO {
             String sourceId = source.getId(context);
             String sourcePolicy = source.getInfo(context, DomainObject.SELECT_POLICY);
             if (!"sdxECChangeAction".equals(source.getInfo(context, DomainObject.SELECT_TYPE))
-                    || !("sdxECR".equals(sourcePolicy) || "sdxECO".equals(sourcePolicy))) {
-                throw new IllegalArgumentException("Expected an ECR or ECO source");
+                    || !("sdxECR".equals(sourcePolicy) || "sdxECO".equals(sourcePolicy)
+                    || "sdxECN".equals(sourcePolicy))) {
+                throw new IllegalArgumentException("Expected an ECR, ECO or ECN source");
             }
             String organization = source.getAttributeValue(context, "sdxECOrganization");
             if (organization == null) throw new IllegalArgumentException("Missing organization");

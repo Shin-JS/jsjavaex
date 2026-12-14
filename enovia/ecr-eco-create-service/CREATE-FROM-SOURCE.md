@@ -1,4 +1,4 @@
-# ECR·ECO 원본에서 신규 변경 객체 생성
+# ECR·ECO·ECN 원본에서 신규 변경 객체 생성
 
 `sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결의 원본 쪽 끝을 새 Bus로 바꾼다. 선택한 상대 Bus의 object ID를 targetObjectIds로 전달한다. 기존 connectionIds 입력은 지원하지 않는다.
 
@@ -41,7 +41,7 @@ if (!"SUCCESS".equals(result.get("status"))) {
 String newId = (String) result.get("id");
 ```
 
-- 원본 타입은 `sdxECChangeAction`, 정책은 `sdxECR` 또는 `sdxECO`다. 대상은 같은 타입에 ECR, ECO, ECN 중 하나를 지정한다.
+- 원본 타입은 `sdxECChangeAction`, 정책은 `sdxECR`, `sdxECO`, `sdxECN` 중 하나다. 대상은 같은 타입에 ECR, ECO, ECN 중 하나를 지정한다.
 - `targetObjectIds`는 필수다. 이동 없이 생성하려면 빈 `ArrayList<String>` 또는 빈 문자열을 전달한다. 서버는 수신 건수를 검사한 후 중복 ID를 최초 선택 순서로 정리한다. 예제 JS는 전송 전에 중복을 제거하여 건수를 계산한다.
 - 성공 결과에는 status, id, name, movedCount가 문자열로 담긴다. 실패 시 status는 FAIL, id는 null이다. 실패 단계는 failedStage에 담긴다. 상세 원인은 서버의 sdx.createFromSource 로그에서 확인한다.
 - 기존 `sdxEcrEcoCreateService.createEcrEco` 호출은 organization과 changeKind(ECR 또는 ECO)를 그대로 사용한다.
