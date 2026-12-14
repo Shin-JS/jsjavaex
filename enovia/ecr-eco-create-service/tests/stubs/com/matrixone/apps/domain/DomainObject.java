@@ -30,6 +30,7 @@ public class DomainObject {
     }
     public void createObject(Context c, String type, String name, String rev, String policy, String vault) {
         if (!name.startsWith("SDXEC-TMP-NW-")) throw new AssertionError(name);
+        c.creates++;
         id = "new";
         for (String key : c.sourceFields.keySet()) c.target.put(key, "");
         for (String key : Arrays.asList("sdxECPlanText","sdxECReasonText","sdxECConditionText"))

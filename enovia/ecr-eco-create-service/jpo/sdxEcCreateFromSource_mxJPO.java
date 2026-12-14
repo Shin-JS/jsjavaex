@@ -17,6 +17,7 @@ import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.parser.ParserDelegator;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,7 @@ import java.util.logging.Logger;
 public class sdxEcCreateFromSource_mxJPO {
     // Exact schema names only. Set here or via the server JVM, never from the request.
     private static final String MOVABLE_RELATIONSHIPS = "";
+    private static final int BATCH_SIZE = 500;
     private static final List<String> RICH_FIELDS = Arrays.asList(
             "sdxECPlan", "sdxECReason", "sdxECCondition");
 
@@ -92,40 +94,66 @@ public class sdxEcCreateFromSource_mxJPO {
 
             stage = "CONNECTION_SELECTION";
             Object selection = programMap.get("connectionIds");
-            if (!(selection instanceof List<?>)) throw new IllegalArgumentException("connectionIds must be a List");
-            List<?> connectionIds = (List<?>) selection;
+            List<?> selectionValues;
+            if (selection instanceof String) {
+                String csv = ((String) selection).trim();
+                selectionValues = csv.isEmpty() ? java.util.Collections.emptyList() : Arrays.asList(csv.split(",", -1));
+            } else if (selection instanceof List<?>) {
+                selectionValues = (List<?>) selection;
+            } else {
+                throw new IllegalArgumentException("connectionIds must be a List or comma-separated string");
+            }
+
+            // UM5Tools can send the original count before the potentially long ID string.
+            if (programMap.containsKey("connectionCount")
+                    && !Integer.toString(selectionValues.size()).equals(String.valueOf(programMap.get("connectionCount")))) {
+                throw new IllegalArgumentException("Connection count mismatch");
+            }
+
+            // Preserve selection order even if the API returns rows in a different order.
             Map<String, String[]> connections = new LinkedHashMap<>();
+            for (Object value : selectionValues) {
+                if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
+                    throw new IllegalArgumentException("Missing connection ID");
+                }
+                String relId = ((String) value).trim();
+                if (connections.containsKey(relId)) throw new IllegalArgumentException("Duplicate connection ID");
+                connections.put(relId, null);
+            }
+            String[] connectionIds = connections.keySet().toArray(new String[0]);
             StringList fields = new StringList();
             fields.add("id");
             fields.add("type");
             fields.add("from.id");
             fields.add("to.id");
-            if (!connectionIds.isEmpty()) {
+            if (connectionIds.length > 0) {
                 String configured = System.getProperty("sdx.ec.movableRelationships", MOVABLE_RELATIONSHIPS).trim();
                 if (configured.isEmpty()) throw new IllegalStateException("No movable relationships configured");
                 List<String> allowed = Arrays.asList(configured.split("\\s*,\\s*"));
-                for (Object value : connectionIds) {
-                    if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
-                        throw new IllegalArgumentException("Missing connection ID");
+                for (int start = 0; start < connectionIds.length; start += BATCH_SIZE) {
+                    int end = Math.min(start + BATCH_SIZE, connectionIds.length);
+                    String[] batch = Arrays.copyOfRange(connectionIds, start, end);
+                    HashSet<String> pending = new HashSet<>(Arrays.asList(batch));
+                    MapList rows = DomainRelationship.getInfo(context, batch, fields);
+                    for (Object item : rows) {
+                        Map<?, ?> row = (Map<?, ?>) item;
+                        String relId = (String) row.get("id");
+                        if (!pending.remove(relId)) throw new IllegalStateException("Unexpected connection: " + relId);
+                        String type = (String) row.get("type");
+                        String from = (String) row.get("from.id");
+                        String to = (String) row.get("to.id");
+                        if (type == null || type.trim().isEmpty()
+                                || !allowed.contains(type) || LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM.equals(type)
+                                || LibraryCentralConstants.RELATIONSHIP_SUBCLASS.equals(type)) {
+                            throw new IllegalArgumentException("Invalid or protected relationship: " + relId);
+                        }
+                        if (from == null || from.trim().isEmpty() || to == null || to.trim().isEmpty()
+                                || sourceId.equals(from) == sourceId.equals(to)) {
+                            throw new IllegalArgumentException("Exactly one endpoint must be the source");
+                        }
+                        connections.put(relId, new String[] {from, to, type});
                     }
-                    String relId = ((String) value).trim();
-                    if (connections.containsKey(relId)) throw new IllegalArgumentException("Duplicate connection ID");
-                    MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, fields);
-                    if (rows.size() != 1) throw new IllegalArgumentException("Missing or ambiguous connection");
-                    Map<?, ?> row = (Map<?, ?>) rows.get(0);
-                    String type = (String) row.get("type");
-                    String from = (String) row.get("from.id");
-                    String to = (String) row.get("to.id");
-                    if (!relId.equals(row.get("id")) || type == null || type.trim().isEmpty()
-                            || !allowed.contains(type) || LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM.equals(type)
-                            || LibraryCentralConstants.RELATIONSHIP_SUBCLASS.equals(type)) {
-                        throw new IllegalArgumentException("Invalid or protected relationship: " + relId);
-                    }
-                    if (from == null || from.trim().isEmpty() || to == null || to.trim().isEmpty()
-                            || sourceId.equals(from) == sourceId.equals(to)) {
-                        throw new IllegalArgumentException("Exactly one endpoint must be the source");
-                    }
-                    connections.put(relId, new String[] {from, to, type});
+                    if (!pending.isEmpty()) throw new IllegalStateException("Missing connection: " + pending.iterator().next());
                 }
             }
 
@@ -259,26 +287,42 @@ public class sdxEcCreateFromSource_mxJPO {
             if (description != null) created.setDescription(context, description);
 
             stage = "MOVE_CONNECTIONS";
-            // Check each original endpoint immediately before moving it. A later trigger
-            // can change an earlier link, so verify all final endpoints in a second pass.
-            for (boolean verify : new boolean[] {false, true}) {
-                for (Map.Entry<String, String[]> entry : connections.entrySet()) {
-                    String relId = entry.getKey();
-                    String[] ends = entry.getValue();
-                    boolean fromSource = sourceId.equals(ends[0]);
-                    String expectedFrom = verify && fromSource ? id : ends[0];
-                    String expectedTo = verify && !fromSource ? id : ends[1];
-                    MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, fields);
-                    if (rows.size() != 1) throw new IllegalStateException("Missing or ambiguous connection");
-                    Map<?, ?> row = (Map<?, ?>) rows.get(0);
-                    if (!relId.equals(row.get("id")) || !ends[2].equals(row.get("type"))
-                            || !expectedFrom.equals(row.get("from.id")) || !expectedTo.equals(row.get("to.id"))) {
-                        throw new IllegalStateException("Unexpected connection endpoints: " + relId);
-                    }
-                    if (verify) continue;
-                    if (fromSource) DomainRelationship.setFromObject(context, relId, created);
-                    else DomainRelationship.setToObject(context, relId, created);
+            // A previous move can trigger a change to a later connection.
+            for (String relId : connectionIds) {
+                String[] ends = connections.get(relId);
+                MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, fields);
+                if (rows.size() != 1) throw new IllegalStateException("Missing or ambiguous connection");
+                Map<?, ?> row = (Map<?, ?>) rows.get(0);
+                if (!relId.equals(row.get("id")) || !ends[2].equals(row.get("type"))
+                        || !ends[0].equals(row.get("from.id")) || !ends[1].equals(row.get("to.id"))) {
+                    throw new IllegalStateException("Connection changed before transfer: " + relId);
                 }
+                if (sourceId.equals(ends[0])) {
+                    DomainRelationship.setFromObject(context, relId, created);
+                    ends[0] = id;
+                } else {
+                    DomainRelationship.setToObject(context, relId, created);
+                    ends[1] = id;
+                }
+            }
+
+            // Verify every expected endpoint after all moves, before the single commit.
+            for (int start = 0; start < connectionIds.length; start += BATCH_SIZE) {
+                int end = Math.min(start + BATCH_SIZE, connectionIds.length);
+                String[] batch = Arrays.copyOfRange(connectionIds, start, end);
+                HashSet<String> pending = new HashSet<>(Arrays.asList(batch));
+                MapList rows = DomainRelationship.getInfo(context, batch, fields);
+                for (Object item : rows) {
+                    Map<?, ?> row = (Map<?, ?>) item;
+                    String relId = (String) row.get("id");
+                    if (!pending.remove(relId)) throw new IllegalStateException("Unexpected connection: " + relId);
+                    String[] expected = connections.get(relId);
+                    if (!expected[2].equals(row.get("type")) || !expected[0].equals(row.get("from.id"))
+                            || !expected[1].equals(row.get("to.id"))) {
+                        throw new IllegalStateException("Connection transfer failed: " + relId);
+                    }
+                }
+                if (!pending.isEmpty()) throw new IllegalStateException("Missing connection: " + pending.iterator().next());
             }
 
             stage = "COMMIT";

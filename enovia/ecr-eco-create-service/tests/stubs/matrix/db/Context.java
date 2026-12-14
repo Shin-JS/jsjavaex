@@ -3,7 +3,9 @@ import java.util.*;
 
 public class Context {
     public static final int TRANSACTION_TYPE_INACTIVE = 0;
-    public int tx, moves;
+    public int tx, moves, commits, creates, duplicateAt, omitAt;
+    public List<Integer> reads = new ArrayList<>();
+    public boolean changeNext;
     public Map<String,Object> sourceFields = new HashMap<>();
     public boolean revertFirst;
     public boolean aborted, classified, failSecond, failNumber;
@@ -11,5 +13,5 @@ public class Context {
     public Map<String,String> target = new HashMap<>();
     public Map<String,String> links = new HashMap<>(), backup;
     public int getTransactionType() { return tx; }
-    public boolean commitWithCheck() { tx = 0; return true; }
+    public boolean commitWithCheck() { commits++; tx = 0; return true; }
 }

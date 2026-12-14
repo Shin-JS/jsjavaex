@@ -15,10 +15,19 @@ public class CreateFromSourceTest {
     }
 
     static Map<String,String> run(Context c, String kind, String... ids) {
+        return request(c, kind, ids == null ? null : Arrays.asList(ids));
+    }
+
+    static Map<String,String> request(Context c, String kind, Object ids) {
+        return request(c, kind, ids, null);
+    }
+
+    static Map<String,String> request(Context c, String kind, Object ids, String count) {
         Map<String,Object> input = new HashMap<>();
         input.put("sourceId","src");
         input.put("changeKind",kind);
-        if (ids != null) input.put("connectionIds", Arrays.asList(ids));
+        if (count != null) input.put("connectionCount",count);
+        if (ids != null) input.put("connectionIds", ids);
         JPO.args = input;
         return new sdxEcCreateFromSource_mxJPO(c,null).createFromSource(c,new String[]{"packed"});
     }
@@ -32,6 +41,58 @@ public class CreateFromSourceTest {
         assert unset.moves == 0 && unset.name == null && unset.aborted;
         assert "SUCCESS".equals(run(fixture(),"ECR").get("status"));
         System.setProperty("sdx.ec.movableRelationships","Test One, Test, Classified Item");
+        assert "0".equals(request(fixture(),"ECR","").get("movedCount"));
+        for (Object invalid : Arrays.asList("a,,b", "a,", ",b", " a , a ", 5, Arrays.asList("a",null))) {
+            Context bad = fixture();
+            assert "CONNECTION_SELECTION".equals(request(bad,"ECR",invalid).get("failedStage"));
+            assert bad.creates == 0 && bad.aborted;
+        }
+        Context truncated = fixture();
+        assert "CONNECTION_SELECTION".equals(request(truncated,"ECO","a","2").get("failedStage"));
+        assert truncated.creates == 0 && truncated.reads.isEmpty() && truncated.aborted;
+        assert "2".equals(request(fixture(),"ECN","a,b","2").get("movedCount"));
+        Context stale = fixture();
+        stale.changeNext = true;
+        assert "MOVE_CONNECTIONS".equals(request(stale,"ECR","a, b").get("failedStage"));
+        assert stale.moves == 1 && stale.aborted && stale.links.equals(fixture().links);
+
+        for (int count : new int[]{499,500,501,1000,1001,10000}) {
+            Context bulk = fixture();
+            List<String> ids = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                ids.add("rel" + i);
+                bulk.links.put("rel" + i, i % 2 == 0 ? "src,p" + i : "p" + i + ",src");
+            }
+            Object selection = count % 2 == 0 ? String.join(", ", ids) : ids;
+            Map<String,String> response = request(bulk,"ECN",selection);
+            assert Integer.toString(count).equals(response.get("movedCount")) : response;
+            assert bulk.moves == count && bulk.creates == 1 && bulk.commits == 1;
+            assert "src,stay".equals(bulk.links.get("keep"));
+            for (int i = 0; i < count; i++) {
+                assert (i % 2 == 0 ? "new,p" + i : "p" + i + ",new").equals(bulk.links.get(ids.get(i)));
+            }
+            List<Integer> batches = new ArrayList<>();
+            for (int i = 0; i < count; i += 500) batches.add(Math.min(500, count - i));
+            List<Integer> expected = new ArrayList<>(batches);
+            expected.addAll(Collections.nCopies(count, 1));
+            expected.addAll(batches);
+            assert expected.equals(bulk.reads);
+            System.out.println(count + " moves, " + bulk.reads.size() + " reads, one creation and commit");
+            if (count != 1000) continue;
+            for (int at : new int[]{2,1004}) {
+                for (boolean omit : new boolean[]{false,true}) {
+                    Context failed = fixture();
+                    failed.links.putAll(bulk.backup);
+                    if (omit) failed.omitAt = at;
+                    else failed.duplicateAt = at;
+                    String stage = at == 2 ? "CONNECTION_SELECTION" : "MOVE_CONNECTIONS";
+                    assert stage.equals(request(failed,"ECO",selection).get("failedStage"));
+                    assert failed.moves == (at == 2 ? 0 : count);
+                    assert failed.aborted && failed.commits == 0 && failed.name == null;
+                    assert failed.links.equals(bulk.backup);
+                }
+            }
+        }
         Context denied = fixture();
         denied.links.put("denied","src,other");
         assert "FAIL".equals(run(denied,"ECN","a","denied").get("status"));
