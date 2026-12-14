@@ -91,7 +91,7 @@ public class sdxEcCreateFromSource_mxJPO {
             organization = organization.trim().toUpperCase(java.util.Locale.ROOT);
 
             stage = "CONNECTION_SELECTION";
-            Object selection = programMap.get("connectionIds");
+            Object selection = programMap.get("targetObjectIds");
             List<?> selectionValues;
             if (selection instanceof String) {
                 String csv = ((String) selection).trim();
@@ -99,32 +99,54 @@ public class sdxEcCreateFromSource_mxJPO {
             } else if (selection instanceof List<?>) {
                 selectionValues = (List<?>) selection;
             } else {
-                throw new IllegalArgumentException("connectionIds must be a List or comma-separated string");
+                throw new IllegalArgumentException("targetObjectIds must be a List or comma-separated string");
             }
 
             // UM5Tools can send the original count before the potentially long ID string.
-            if (programMap.containsKey("connectionCount")
-                    && !Integer.toString(selectionValues.size()).equals(String.valueOf(programMap.get("connectionCount")))) {
-                throw new IllegalArgumentException("Connection count mismatch");
+            if (programMap.containsKey("targetObjectCount")
+                    && !Integer.toString(selectionValues.size()).equals(String.valueOf(programMap.get("targetObjectCount")))) {
+                throw new IllegalArgumentException("Target object count mismatch");
             }
 
-            // Preserve selection order even if the API returns rows in a different order.
-            Map<String, String[]> connections = new LinkedHashMap<>();
+            Map<String, String> byTarget = new LinkedHashMap<>();
             for (Object value : selectionValues) {
                 if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
-                    throw new IllegalArgumentException("Missing connection ID");
+                    throw new IllegalArgumentException("Missing target object ID");
                 }
-                String relId = ((String) value).trim();
-                if (connections.containsKey(relId)) throw new IllegalArgumentException("Duplicate connection ID");
+                byTarget.put(((String) value).trim(), null);
+            }
+            Object requestedType = programMap.get("relationshipType");
+            if ((!byTarget.isEmpty() || requestedType != null)
+                    && !"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
+                throw new IllegalArgumentException("Expected relationshipType sdxECBSheetItem or sdxECBSheetBOM");
+            }
+            if (!byTarget.isEmpty()) {
+                StringList busFields = new StringList();
+                busFields.add(DomainObject.SELECT_ID);
+                StringList relFields = new StringList();
+                relFields.add("id[connection]");
+                MapList links = source.getRelatedObjects(context, (String) requestedType, "*",
+                        busFields, relFields, true, true, (short) 1, null, null, 0);
+                for (Object link : links) {
+                    Map<?, ?> row = (Map<?, ?>) link;
+                    String target = (String) row.get(DomainObject.SELECT_ID);
+                    if (!byTarget.containsKey(target)) continue;
+                    String relId = (String) row.get("id[connection]");
+                    if (relId == null || relId.trim().isEmpty() || byTarget.put(target, relId) != null) {
+                        throw new IllegalArgumentException("Missing or ambiguous connection for target: " + target);
+                    }
+                }
+            }
+            // Preserve request order and check both endpoints again before creation.
+            Map<String, String[]> connections = new LinkedHashMap<>();
+            for (Map.Entry<String, String> entry : byTarget.entrySet()) {
+                String relId = entry.getValue();
+                if (relId == null || connections.containsKey(relId)) {
+                    throw new IllegalArgumentException("No unique connection for target: " + entry.getKey());
+                }
                 connections.put(relId, null);
             }
             String[] connectionIds = connections.keySet().toArray(new String[0]);
-            Object requestedType = programMap.get("relationshipType");
-            if (connectionIds.length > 0 || requestedType != null) {
-                if (!"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
-                    throw new IllegalArgumentException("Expected relationshipType sdxECBSheetItem or sdxECBSheetBOM");
-                }
-            }
             StringList fields = new StringList();
             fields.add("id");
             fields.add("type");
@@ -149,6 +171,10 @@ public class sdxEcCreateFromSource_mxJPO {
                         if (from == null || from.trim().isEmpty() || to == null || to.trim().isEmpty()
                                 || sourceId.equals(from) == sourceId.equals(to)) {
                             throw new IllegalArgumentException("Exactly one endpoint must be the source");
+                        }
+                        String target = sourceId.equals(from) ? to : from;
+                        if (!relId.equals(byTarget.get(target))) {
+                            throw new IllegalStateException("Target changed before creation: " + relId);
                         }
                         connections.put(relId, new String[] {from, to, type});
                     }

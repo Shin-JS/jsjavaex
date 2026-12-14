@@ -45,6 +45,20 @@ public class DomainObject {
     }
     public MapList getRelatedObjects(Context c, String rel, Object... ignored) {
         MapList rows = new MapList();
+        if ("sdxECBSheetItem".equals(rel) || "sdxECBSheetBOM".equals(rel)) {
+            assert "*".equals(ignored[0]) && ((List<?>) ignored[1]).contains("id");
+            assert ((List<?>) ignored[2]).contains("id[connection]");
+            assert (boolean) ignored[3] && (boolean) ignored[4] && (short) ignored[5] == 1;
+            for (Map.Entry<String,String> link : c.links.entrySet()) {
+                String key = link.getKey();
+                if ("class".equals(key) || "denied".equals(key)
+                        || key.startsWith("bom") != "sdxECBSheetBOM".equals(rel)) continue;
+                String[] ends = link.getValue().split(",");
+                if (!id.equals(ends[0]) && !id.equals(ends[1])) continue;
+                rows.add(Map.of("id", id.equals(ends[0]) ? ends[1] : ends[0], "id[connection]", key));
+            }
+            return rows;
+        }
         if ("Subclass".equals(rel) || c.classified) rows.add(Collections.singletonMap("id","class"));
         return rows;
     }

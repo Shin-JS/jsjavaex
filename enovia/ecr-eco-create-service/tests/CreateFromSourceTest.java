@@ -31,8 +31,8 @@ public class CreateFromSourceTest {
         input.put("sourceId","src");
         input.put("changeKind",kind);
         if (type != null) input.put("relationshipType", type);
-        if (count != null) input.put("connectionCount",count);
-        if (ids != null) input.put("connectionIds", ids);
+        if (count != null) input.put("targetObjectCount",count);
+        if (ids != null) input.put("targetObjectIds", ids);
         JPO.args = input;
         return new sdxEcCreateFromSource_mxJPO(c,null).createFromSource(c,new String[]{"packed"});
     }
@@ -44,47 +44,56 @@ public class CreateFromSourceTest {
         for (Object type : Arrays.asList(null, "", "Other", "sdxECBSheetBom", "sdxECBSheetBOM",
                 "sdxECBSheetItem,sdxECBSheetBOM", Arrays.asList("sdxECBSheetItem"))) {
             Context bad = fixture();
-            assert "CONNECTION_SELECTION".equals(request(bad,"ECN","a",null,type).get("failedStage"));
+            assert "CONNECTION_SELECTION".equals(request(bad,"ECN","left",null,type).get("failedStage"));
             assert bad.moves == 0 && bad.creates == 0 && bad.aborted;
         }
         for (String kind : Arrays.asList("ECR","ECO","ECN")) {
             Context bom = fixture();
             bom.links.put("bom1","src,left");
             bom.links.put("bom2","right,src");
-            assert "2".equals(request(bom,kind,"bom1,bom2","2","sdxECBSheetBOM").get("movedCount"));
+            assert "2".equals(request(bom,kind,"left,right","2","sdxECBSheetBOM").get("movedCount"));
             assert "new,left".equals(bom.links.get("bom1")) && "right,new".equals(bom.links.get("bom2"));
             assert "src,left".equals(bom.links.get("a"));
         }
         Context mixed = fixture();
         List<String> mixedIds = new ArrayList<>();
         for (int i = 0; i < 500; i++) {
-            mixedIds.add("item" + i);
+            mixedIds.add("p" + i);
             mixed.links.put("item" + i,"src,p" + i);
         }
         mixed.links.put("bom1","src,extra");
-        mixedIds.add("bom1");
+        mixedIds.add("extra");
         assert "CONNECTION_SELECTION".equals(request(mixed,"ECO",mixedIds,"501","sdxECBSheetItem").get("failedStage"));
-        assert mixed.reads.equals(Arrays.asList(500,1)) && mixed.creates == 0 && mixed.moves == 0 && mixed.aborted;
+        assert mixed.reads.isEmpty() && mixed.creates == 0 && mixed.moves == 0 && mixed.aborted;
         assert "0".equals(request(fixture(),"ECR","").get("movedCount"));
-        for (Object invalid : Arrays.asList("a,,b", "a,", ",b", " a , a ", 5, Arrays.asList("a",null))) {
+        for (Object invalid : Arrays.asList("left,,right", "left,", ",right", 5, Arrays.asList("a",null))) {
             Context bad = fixture();
             assert "CONNECTION_SELECTION".equals(request(bad,"ECR",invalid).get("failedStage"));
             assert bad.creates == 0 && bad.aborted;
         }
+        Context repeated = fixture();
+        assert "1".equals(request(repeated,"ECO","left, left","2").get("movedCount"));
+        assert repeated.moves == 1 && "new,left".equals(repeated.links.get("a"));
+        for (String endpoints : Arrays.asList("src,left", "left,src")) {
+            Context ambiguous = fixture();
+            ambiguous.links.put("second", endpoints);
+            assert "CONNECTION_SELECTION".equals(run(ambiguous,"ECO","right","left").get("failedStage"));
+            assert ambiguous.creates == 0 && ambiguous.moves == 0 && ambiguous.aborted;
+        }
         Context truncated = fixture();
-        assert "CONNECTION_SELECTION".equals(request(truncated,"ECO","a","2").get("failedStage"));
+        assert "CONNECTION_SELECTION".equals(request(truncated,"ECO","left","2").get("failedStage"));
         assert truncated.creates == 0 && truncated.reads.isEmpty() && truncated.aborted;
-        assert "2".equals(request(fixture(),"ECN","a,b","2").get("movedCount"));
+        assert "2".equals(request(fixture(),"ECN","left,right","2").get("movedCount"));
         Context stale = fixture();
         stale.changeNext = true;
-        assert "MOVE_CONNECTIONS".equals(request(stale,"ECR","a, b").get("failedStage"));
+        assert "MOVE_CONNECTIONS".equals(request(stale,"ECR","left, right").get("failedStage"));
         assert stale.moves == 1 && stale.aborted && stale.links.equals(fixture().links);
 
         for (int count : new int[]{499,500,501,1000,1001,10000}) {
             Context bulk = fixture();
             List<String> ids = new ArrayList<>();
             for (int i = 0; i < count; i++) {
-                ids.add("rel" + i);
+                ids.add("p" + i);
                 bulk.links.put("rel" + i, i % 2 == 0 ? "src,p" + i : "p" + i + ",src");
             }
             Object selection = count % 2 == 0 ? String.join(", ", ids) : ids;
@@ -93,7 +102,7 @@ public class CreateFromSourceTest {
             assert bulk.moves == count && bulk.creates == 1 && bulk.commits == 1;
             assert "src,stay".equals(bulk.links.get("keep"));
             for (int i = 0; i < count; i++) {
-                assert (i % 2 == 0 ? "new,p" + i : "p" + i + ",new").equals(bulk.links.get(ids.get(i)));
+                assert (i % 2 == 0 ? "new,p" + i : "p" + i + ",new").equals(bulk.links.get("rel" + i));
             }
             List<Integer> batches = new ArrayList<>();
             for (int i = 0; i < count; i += 500) batches.add(Math.min(500, count - i));
@@ -119,12 +128,12 @@ public class CreateFromSourceTest {
         }
         Context denied = fixture();
         denied.links.put("denied","src,other");
-        assert "FAIL".equals(run(denied,"ECN","a","denied").get("status"));
+        assert "FAIL".equals(run(denied,"ECN","left","other").get("status"));
         assert denied.moves == 0 && denied.aborted && denied.name == null;
 
         Context reverted = fixture();
         reverted.revertFirst = true;
-        assert "MOVE_CONNECTIONS".equals(run(reverted,"ECO","a","b").get("failedStage"));
+        assert "MOVE_CONNECTIONS".equals(run(reverted,"ECO","left","right").get("failedStage"));
         assert reverted.moves == 2 && reverted.aborted && reverted.links.equals(fixture().links);
 
         Context rich = fixture();
@@ -163,13 +172,13 @@ public class CreateFromSourceTest {
 
         Context invalid = fixture();
         invalid.sourceFields.put("sdxECModel",Arrays.asList("multi"));
-        assert "COPY_ATTRIBUTES".equals(run(invalid,"ECR","a").get("failedStage"));
+        assert "COPY_ATTRIBUTES".equals(run(invalid,"ECR","left").get("failedStage"));
         assert invalid.aborted && invalid.moves == 0;
         for (String source : Arrays.asList("sdxECR","sdxECO")) {
             for (String kind : Arrays.asList("ECR","ECO","ECN")) {
                 Context c = fixture();
                 c.policy = source;
-                Map<String,String> result = run(c,kind,"a","b");
+                Map<String,String> result = run(c,kind,"left","right");
                 assert "SUCCESS".equals(result.get("status")) && "new".equals(result.get("id"));
                 assert !result.containsKey("failedStage");
                 assert "2".equals(result.get("movedCount")) && c.tx == 0;
@@ -182,18 +191,18 @@ public class CreateFromSourceTest {
                 assert "copied".equals(c.target.get("Owner")) && !c.target.containsKey("sdxMissing");
             }
         }
-        for (String id : Arrays.asList("other","loop","a","class","missing","")) {
+        for (String id : Arrays.asList("x","src","a","classId","missing","")) {
             Context c = fixture();
-            assert "FAIL".equals(run(c,"ECN","a",id).get("status"));
+            assert "FAIL".equals(run(c,"ECN","left",id).get("status"));
             assert c.moves == 0 && c.aborted;
         }
         Context c = fixture();
         c.failSecond = true;
-        assert "FAIL".equals(run(c,"ECR","a","b").get("status"));
+        assert "FAIL".equals(run(c,"ECR","left","right").get("status"));
         assert c.moves == 2 && c.aborted && c.name == null && c.links.equals(fixture().links);
         c = fixture();
         c.failNumber = true;
-        assert "FAIL".equals(run(c,"ECO","a").get("status")) && c.moves == 0 && c.aborted;
+        assert "FAIL".equals(run(c,"ECO","left").get("status")) && c.moves == 0 && c.aborted;
         c = fixture();
         c.policy = "sdxECN";
         assert "FAIL".equals(run(c,"ECO").get("status"));
@@ -202,7 +211,7 @@ public class CreateFromSourceTest {
         assert "0".equals(run(fixture(),"ECO").get("movedCount"));
         c = fixture();
         c.tx = 1;
-        assert "FAIL".equals(run(c,"ECO","a").get("status")) && !c.aborted && c.tx == 1;
+        assert "FAIL".equals(run(c,"ECO","left").get("status")) && !c.aborted && c.tx == 1;
         Map<String,String> plain = new HashMap<>();
         plain.put("organization","NW");
         for (String kind : Arrays.asList("ECR", "ECO")) {
