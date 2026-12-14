@@ -204,6 +204,7 @@ public class CreateFromSourceTest {
                 assert c.attrs.get("new1").equals(c.attrBackup.get("a"));
                 assert c.attrs.get("new2").equals(c.attrBackup.get("b"));
                 assert "src,stay".equals(c.links.get("keep"));
+                assert c.singleWrites == 0 && c.bulkWrites == 1 : "Expected one bulk attribute write";
                 assert kind.equals(c.target.get("sdxECType")) && "NW".equals(c.target.get("sdxECOrganization"));
                 assert "original".equals(c.description) && c.classified;
                 for (String key : Arrays.asList("Synopsis","ClassCCMAttr","sdxECPlan"))
