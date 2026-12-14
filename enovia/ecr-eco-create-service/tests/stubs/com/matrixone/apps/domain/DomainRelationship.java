@@ -16,7 +16,8 @@ public class DomainRelationship {
             String[] ends = c.links.get(id).split(",");
             Map<String,String> row = new HashMap<>();
             row.put("id", id);
-            row.put("type", "class".equals(id) ? "Classified Item" : "denied".equals(id) ? "Other" : "Test");
+            row.put("type", "class".equals(id) ? "Classified Item" : "denied".equals(id) ? "Other"
+                    : id.startsWith("bom") ? "sdxECBSheetBOM" : "sdxECBSheetItem");
             row.put("from.id", ends[0]);
             row.put("to.id", ends[1]);
             row.keySet().retainAll(fields);

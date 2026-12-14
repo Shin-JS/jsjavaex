@@ -23,9 +23,14 @@ public class CreateFromSourceTest {
     }
 
     static Map<String,String> request(Context c, String kind, Object ids, String count) {
+        return request(c, kind, ids, count, "sdxECBSheetItem");
+    }
+
+    static Map<String,String> request(Context c, String kind, Object ids, String count, Object type) {
         Map<String,Object> input = new HashMap<>();
         input.put("sourceId","src");
         input.put("changeKind",kind);
+        if (type != null) input.put("relationshipType", type);
         if (count != null) input.put("connectionCount",count);
         if (ids != null) input.put("connectionIds", ids);
         JPO.args = input;
@@ -35,12 +40,31 @@ public class CreateFromSourceTest {
     public static void main(String[] args) {
         assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 1;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
-        System.clearProperty("sdx.ec.movableRelationships");
-        Context unset = fixture();
-        assert "CONNECTION_SELECTION".equals(run(unset,"ECN","a").get("failedStage"));
-        assert unset.moves == 0 && unset.name == null && unset.aborted;
-        assert "SUCCESS".equals(run(fixture(),"ECR").get("status"));
-        System.setProperty("sdx.ec.movableRelationships","Test One, Test, Classified Item");
+        assert "SUCCESS".equals(request(fixture(),"ECR","",null,null).get("status"));
+        for (Object type : Arrays.asList(null, "", "Other", "sdxECBSheetBom", "sdxECBSheetBOM",
+                "sdxECBSheetItem,sdxECBSheetBOM", Arrays.asList("sdxECBSheetItem"))) {
+            Context bad = fixture();
+            assert "CONNECTION_SELECTION".equals(request(bad,"ECN","a",null,type).get("failedStage"));
+            assert bad.moves == 0 && bad.creates == 0 && bad.aborted;
+        }
+        for (String kind : Arrays.asList("ECR","ECO","ECN")) {
+            Context bom = fixture();
+            bom.links.put("bom1","src,left");
+            bom.links.put("bom2","right,src");
+            assert "2".equals(request(bom,kind,"bom1,bom2","2","sdxECBSheetBOM").get("movedCount"));
+            assert "new,left".equals(bom.links.get("bom1")) && "right,new".equals(bom.links.get("bom2"));
+            assert "src,left".equals(bom.links.get("a"));
+        }
+        Context mixed = fixture();
+        List<String> mixedIds = new ArrayList<>();
+        for (int i = 0; i < 500; i++) {
+            mixedIds.add("item" + i);
+            mixed.links.put("item" + i,"src,p" + i);
+        }
+        mixed.links.put("bom1","src,extra");
+        mixedIds.add("bom1");
+        assert "CONNECTION_SELECTION".equals(request(mixed,"ECO",mixedIds,"501","sdxECBSheetItem").get("failedStage"));
+        assert mixed.reads.equals(Arrays.asList(500,1)) && mixed.creates == 0 && mixed.moves == 0 && mixed.aborted;
         assert "0".equals(request(fixture(),"ECR","").get("movedCount"));
         for (Object invalid : Arrays.asList("a,,b", "a,", ",b", " a , a ", 5, Arrays.asList("a",null))) {
             Context bad = fixture();

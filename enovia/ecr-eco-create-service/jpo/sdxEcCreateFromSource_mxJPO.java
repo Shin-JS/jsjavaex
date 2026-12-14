@@ -26,8 +26,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public class sdxEcCreateFromSource_mxJPO {
-    // Exact schema names only. Set here or via the server JVM, never from the request.
-    private static final String MOVABLE_RELATIONSHIPS = "";
     private static final int BATCH_SIZE = 500;
     private static final List<String> RICH_FIELDS = Arrays.asList(
             "sdxECPlan", "sdxECReason", "sdxECCondition");
@@ -121,15 +119,18 @@ public class sdxEcCreateFromSource_mxJPO {
                 connections.put(relId, null);
             }
             String[] connectionIds = connections.keySet().toArray(new String[0]);
+            Object requestedType = programMap.get("relationshipType");
+            if (connectionIds.length > 0 || requestedType != null) {
+                if (!"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
+                    throw new IllegalArgumentException("Expected relationshipType sdxECBSheetItem or sdxECBSheetBOM");
+                }
+            }
             StringList fields = new StringList();
             fields.add("id");
             fields.add("type");
             fields.add("from.id");
             fields.add("to.id");
             if (connectionIds.length > 0) {
-                String configured = System.getProperty("sdx.ec.movableRelationships", MOVABLE_RELATIONSHIPS).trim();
-                if (configured.isEmpty()) throw new IllegalStateException("No movable relationships configured");
-                List<String> allowed = Arrays.asList(configured.split("\\s*,\\s*"));
                 for (int start = 0; start < connectionIds.length; start += BATCH_SIZE) {
                     int end = Math.min(start + BATCH_SIZE, connectionIds.length);
                     String[] batch = Arrays.copyOfRange(connectionIds, start, end);
@@ -142,10 +143,8 @@ public class sdxEcCreateFromSource_mxJPO {
                         String type = (String) row.get("type");
                         String from = (String) row.get("from.id");
                         String to = (String) row.get("to.id");
-                        if (type == null || type.trim().isEmpty()
-                                || !allowed.contains(type) || LibraryCentralConstants.RELATIONSHIP_CLASSIFIED_ITEM.equals(type)
-                                || LibraryCentralConstants.RELATIONSHIP_SUBCLASS.equals(type)) {
-                            throw new IllegalArgumentException("Invalid or protected relationship: " + relId);
+                        if (!requestedType.equals(type)) {
+                            throw new IllegalArgumentException("Relationship type mismatch: " + relId);
                         }
                         if (from == null || from.trim().isEmpty() || to == null || to.trim().isEmpty()
                                 || sourceId.equals(from) == sourceId.equals(to)) {

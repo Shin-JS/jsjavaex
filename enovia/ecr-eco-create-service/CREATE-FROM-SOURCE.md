@@ -1,21 +1,21 @@
 # ECR·ECO 원본에서 신규 변경 객체 생성
 
-`sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결의 원본 쪽 끝을 새 Bus로 바꾼다. 연결 ID는 관계 인스턴스의 ID다. 상대 Bus ID나 Relationship 스키마명은 입력하지 않는다.
+`sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결의 원본 쪽 끝을 새 Bus로 바꾼다. 연결 ID는 관계 인스턴스의 ID다. 상대 Bus ID는 입력하지 않는다.
 
 기존 일반 생성 JPO는 그대로 둔다. 원본 기반 생성은 `sdxEcCreateFromSource_mxJPO.java`를 별도 JPO로 등록해 호출한다. 두 JPO는 서로 호출하지 않는다.
 
-## 이동할 관계 설정
+## 이동할 관계 선택
 
-기본값은 빈 목록이다. 처음에는 `input.put("connectionIds", new ArrayList<String>());`으로 생성과 복사를 확인한다. 관계명이 설정되지 않은 상태에서 ID를 넘기면 신규 생성 전에 `CONNECTION_SELECTION` 단계에서 실패한다.
+연결을 이동할 때는 `relationshipType`에 `sdxECBSheetItem` 또는 `sdxECBSheetBOM` 중 하나를 정확히 지정한다. `changeKind`와 독립적으로 선택한다. JPO에서 허용하는 두 이름은 고정이며 기존 JVM 설정 `sdx.ec.movableRelationships`는 사용하지 않는다.
 
-실제 관계명이 확정되면 JPO 상단의 `MOVABLE_RELATIONSHIPS` 문자열에 관계 스키마명을 쉼표로 구분해 설정한다. 또는 서버 JVM에서 `-Dsdx.ec.movableRelationships="관계명1,관계명2"`를 지정할 수 있다. JVM 설정이 우선한다. 이름은 대소문자까지 일치해야 하며 와일드카드는 지원하지 않는다. 호출 인자로 허용 목록을 변경할 수 없다.
+선택한 ID 중 하나라도 지정한 타입과 다르면 신규 Bus 생성 전에 `CONNECTION_SELECTION` 단계에서 실패한다. 두 타입을 한 요청에 섞을 수 없다. 연결 이동 없이 생성할 때는 `connectionIds`를 빈 목록이나 빈 문자열로 전달하고 `relationshipType`을 생략할 수 있다.
 
 ## UM5Tools 호출
 
 [createFromSource.js](examples/createFromSource.js)의 함수를 기존 위젯 서비스에서 호출한다. 선택한 관계 ID 전체를 한 번만 전송한다. 호출마다 새 Bus가 생성되므로 화면에서 분할 호출하거나 응답 지연 시 자동 재시도하지 않는다.
 
 ```javascript
-createFromSource(UM5Tools, options.itemId, "ECO", selectedConnectionIds, onOk, onError);
+createFromSource(UM5Tools, options.itemId, "ECO", selectedConnectionIds, onOk, onError, "sdxECBSheetItem");
 ```
 
 - 사내 getJustData 예시 기준이다. Network에서 실제 POST 본문에 findParams가 담기는지 확인한다. 서버가 각 값을 한 번 디코딩하여 JPO.packArgs로 넘겨야 한다. 응답에서 JPO의 status와 movedCount를 확인한다.
@@ -30,6 +30,7 @@ createFromSource(UM5Tools, options.itemId, "ECO", selectedConnectionIds, onOk, o
 Map<String, Object> input = new HashMap<>();
 input.put("sourceId", sourceId);
 input.put("changeKind", "ECN");
+input.put("relationshipType", "sdxECBSheetBOM");
 input.put("connectionIds", new ArrayList<>(Arrays.asList(connectionId1, connectionId2)));
 
 Map<?, ?> result = (Map<?, ?>) JPO.invoke(context, "sdxEcCreateFromSource", null,
