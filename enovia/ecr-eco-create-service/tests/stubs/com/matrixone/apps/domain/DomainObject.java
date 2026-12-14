@@ -17,9 +17,9 @@ public class DomainObject {
         return c.name;
     }
     public String getAttributeValue(Context c, String key) { return "NW"; }
-    public void setAttributeValue(Context c, String key, String value) { c.target.put(key, value); }
+    public void setAttributeValue(Context c, String key, String value) { c.singleWrites++; c.target.put(key, value); }
     public void setDescription(Context c, String value) { c.description = value; }
-    public void setAttributeValues(Context c, Map<String,String> values) { c.target.putAll(values); }
+    public void setAttributeValues(Context c, Map<String,String> values) { c.bulkWrites++; c.target.putAll(values); }
     public Map<String,?> getAttributeMap(Context c) {
         if ("new".equals(id)) return c.target;
         Map<String,Object> values = new HashMap<>();

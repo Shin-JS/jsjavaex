@@ -238,8 +238,6 @@ public class sdxEcCreateFromSource_mxJPO {
             }
 
             DomainObject created = new DomainObject(id);
-            created.setAttributeValue(context, "sdxECOrganization", organization);
-            created.setAttributeValue(context, "sdxECType", changeKind);
             stage = "NUMBERING";
             String name = created.getInfo(context, DomainObject.SELECT_NAME);
             String expectedName = changeKind + "-" + divisionCode + "[0-9]{6}([0-9]{4}|[A-Z][0-9]{3})";
@@ -308,7 +306,9 @@ public class sdxEcCreateFromSource_mxJPO {
                 if (text.equals(available.get(textName))) values.remove(textName);
                 else values.put(textName, text);
             }
-            if (!values.isEmpty()) created.setAttributeValues(context, values);
+            values.put("sdxECOrganization", organization);
+            values.put("sdxECType", changeKind);
+            created.setAttributeValues(context, values);
             String description = source.getInfo(context, DomainObject.SELECT_DESCRIPTION);
             if (description != null) created.setDescription(context, description);
 

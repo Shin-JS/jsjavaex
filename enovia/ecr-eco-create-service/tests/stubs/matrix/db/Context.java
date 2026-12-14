@@ -3,6 +3,7 @@ import java.util.*;
 
 public class Context {
     public static final int TRANSACTION_TYPE_INACTIVE = 0;
+    public int singleWrites, bulkWrites;
     public int tx, moves, commits, creates, duplicateAt, omitAt;
     public List<Integer> reads = new ArrayList<>();
     public boolean changeNext, failDisconnect, failAttributes, restoreOriginal, corruptAttributes;
