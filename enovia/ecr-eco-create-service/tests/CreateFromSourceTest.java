@@ -58,12 +58,15 @@ public class CreateFromSourceTest {
         }
         for (String kind : Arrays.asList("ECR","ECO","ECN")) {
             Context bom = fixture();
+            bom.sourceFields.put("sdxECProcessStep", "STEP3");
             bom.links.put("bom1","src,left");
             bom.links.put("bom2","right,src");
             assert "2".equals(request(bom,kind,"left,right","2","sdxECBSheetBOM").get("movedCount"));
             assert "new,left".equals(bom.links.get("bomNew1")) && "right,new".equals(bom.links.get("bomNew2"));
             assert !bom.links.containsKey("bom1") && !bom.links.containsKey("bom2");
             assert "src,left".equals(bom.links.get("a"));
+            assert "STEP1".equals(bom.target.get("sdxECProcessStep"));
+            assert "STEP3".equals(bom.sourceFields.get("sdxECProcessStep"));
         }
         Context mixed = fixture();
         List<String> mixedIds = new ArrayList<>();
