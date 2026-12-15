@@ -8,7 +8,7 @@
 
 연결을 이동할 때는 `relationshipType`에 `sdxECBSheetItem` 또는 `sdxECBSheetBOM` 중 하나를 정확히 지정한다. `changeKind`와 독립적으로 선택한다. JPO에서 허용하는 두 이름은 고정이며 기존 JVM 설정 `sdx.ec.movableRelationships`는 사용하지 않는다.
 
-원본에서 지정한 관계를 양방향으로 한 단계 조회해 상대 Bus ID와 id[connection]을 매핑한다. 선택한 대상 중 하나라도 해당 관계로 연결되지 않았거나 두 건 이상 연결되어 있으면 신규 Bus 생성 전에 `CONNECTION_SELECTION` 단계에서 실패한다. 두 타입을 한 요청에 섞을 수 없다. 연결 이동 없이 생성할 때는 `targetObjectIds`를 빈 목록이나 빈 문자열로 전달하고 `relationshipType`을 생략할 수 있다.
+원본에서 지정한 관계를 양방향으로 한 단계 조회해 상대 Bus ID와 id[connection]을 매핑한다. 선택한 대상 중 하나라도 해당 관계로 연결되지 않았거나 두 건 이상 연결되어 있으면 신규 Bus 생성 전에 `CONNECTION_SELECTION` 단계에서 실패한다. 두 타입을 한 요청에 섞을 수 없다. 최소 한 건을 선택해야 하며 `relationshipType`은 필수다.
 
 ## UM5Tools 호출
 
@@ -20,7 +20,7 @@ createFromSource(UM5Tools, options.itemId, "ECO", selectedTargetObjectIds, onOk,
 
 - 사내 getJustData 예시 기준이다. Network에서 실제 POST 본문에 findParams가 담기는지 확인한다. 서버가 각 값을 한 번 디코딩하여 JPO.packArgs로 넘겨야 한다. 응답에서 JPO의 status와 movedCount를 확인한다.
 - targetObjectIds는 쉼표 구분 문자열 또는 List다. 선택 건수 targetObjectCount는 선택 사항이다. 예시는 ID 목록 앞에 건수를 보내고, JPO는 받은 건수가 다르면 생성 전에 거부한다. 이 검사는 요청 크기 제한을 늘리지 않는다.
-- 관계 이동이 없으면 빈 배열을 전달한다. UM5Tools가 빈 파라미터를 삭제하면 JPO가 거부하므로 targetObjectIds 키가 유지되는지 확인한다.
+- 선택이 없으면 예제 JS가 요청 전에 오류를 발생시킨다.
 
 ## 서버 호출 예시
 
@@ -42,7 +42,7 @@ String newId = (String) result.get("id");
 ```
 
 - 원본 타입은 `sdxECChangeAction`, 정책은 `sdxECR`, `sdxECO`, `sdxECN` 중 하나다. 대상은 같은 타입에 ECR, ECO, ECN 중 하나를 지정한다.
-- `targetObjectIds`는 필수다. 이동 없이 생성하려면 빈 `ArrayList<String>` 또는 빈 문자열을 전달한다. 서버는 수신 건수를 검사한 후 중복 ID를 최초 선택 순서로 정리한다. 예제 JS는 전송 전에 중복을 제거하여 건수를 계산한다.
+- `targetObjectIds`는 필수다. 누락, 빈 목록, 빈 문자열, 공백만 있는 값은 `CONNECTION_SELECTION` 단계에서 거부한다. 서버는 수신 건수를 검사한 후 중복 ID를 최초 선택 순서로 정리한다. 예제 JS는 전송 전에 중복을 제거하여 건수를 계산한다.
 - 성공 결과에는 status, id, name, movedCount가 문자열로 담긴다. 실패 시 status는 FAIL, id는 null이다. 실패 단계는 failedStage에 담긴다. 상세 원인은 서버의 sdx.createFromSource 로그에서 확인한다.
 - 기존 `sdxEcrEcoCreateService.createEcrEco` 호출은 organization과 changeKind(ECR 또는 ECO)를 그대로 사용한다.
 

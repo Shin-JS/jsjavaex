@@ -103,6 +103,10 @@ public class sdxEcCreateFromSource_mxJPO {
                 throw new IllegalArgumentException("targetObjectIds must be a List or comma-separated string");
             }
 
+            if (selectionValues.isEmpty()) {
+                throw new IllegalArgumentException("Select at least one target object");
+            }
+
             // UM5Tools can send the original count before the potentially long ID string.
             if (programMap.containsKey("targetObjectCount")
                     && !Integer.toString(selectionValues.size()).equals(String.valueOf(programMap.get("targetObjectCount")))) {
@@ -117,8 +121,7 @@ public class sdxEcCreateFromSource_mxJPO {
                 byTarget.put(((String) value).trim(), null);
             }
             Object requestedType = programMap.get("relationshipType");
-            if ((!byTarget.isEmpty() || requestedType != null)
-                    && !"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
+            if (!"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
                 throw new IllegalArgumentException("Expected relationshipType sdxECBSheetItem or sdxECBSheetBOM");
             }
             StringList busFields = new StringList();

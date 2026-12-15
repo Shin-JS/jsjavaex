@@ -41,7 +41,15 @@ public class CreateFromSourceTest {
     public static void main(String[] args) {
         assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 1;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
-        assert "SUCCESS".equals(request(fixture(),"ECR","",null,null).get("status"));
+        for (String kind : Arrays.asList("ECR","ECO","ECN")) {
+            for (Object ids : Arrays.asList(null, "", "   ", Collections.emptyList())) {
+                Context none = fixture();
+                Map<String,String> result = request(none, kind, ids, "0");
+                assert "FAIL".equals(result.get("status")) && result.get("id") == null;
+                assert "CONNECTION_SELECTION".equals(result.get("failedStage"));
+                assert none.creates == 0 && none.moves == 0 && none.aborted;
+            }
+        }
         for (Object type : Arrays.asList(null, "", "Other", "sdxECBSheetBom", "sdxECBSheetBOM",
                 "sdxECBSheetItem,sdxECBSheetBOM", Arrays.asList("sdxECBSheetItem"))) {
             Context bad = fixture();
@@ -67,7 +75,6 @@ public class CreateFromSourceTest {
         mixedIds.add("extra");
         assert "CONNECTION_SELECTION".equals(request(mixed,"ECO",mixedIds,"501","sdxECBSheetItem").get("failedStage"));
         assert mixed.reads.isEmpty() && mixed.creates == 0 && mixed.moves == 0 && mixed.aborted;
-        assert "0".equals(request(fixture(),"ECR","").get("movedCount"));
         for (Object invalid : Arrays.asList("left,,right", "left,", ",right", 5, Arrays.asList("a",null))) {
             Context bad = fixture();
             assert "CONNECTION_SELECTION".equals(request(bad,"ECR",invalid).get("failedStage"));
@@ -162,7 +169,7 @@ public class CreateFromSourceTest {
         rich.sourceFields.put("sdxECConditionText","old");
         rich.sourceFields.put("sdxECCondition","<p>stale</p>");
         rich.sourceFields.put("sdxECModelProjectName","Project");
-        assert "SUCCESS".equals(run(rich,"ECN").get("status"));
+        assert "SUCCESS".equals(run(rich,"ECN","left").get("status"));
         assert "변경 & 개선\n두 번째\n완료".equals(rich.target.get("sdxECPlanText")) : rich.target;
         assert rich.sourceFields.get("sdxECPlan").equals(rich.target.get("sdxECPlan"));
         assert "사유 확인".equals(rich.target.get("sdxECReasonText"));
@@ -172,7 +179,7 @@ public class CreateFromSourceTest {
         assert "NW".equals(rich.target.get("sdxECOrganization"));
         Context empty = fixture();
         empty.sourceFields.put("sdxECCondition","<p>&nbsp;</p>");
-        assert "SUCCESS".equals(run(empty,"ECO").get("status"));
+        assert "SUCCESS".equals(run(empty,"ECO","left").get("status"));
         assert "".equals(empty.target.get("sdxECConditionText"));
         assert "Project".equals(rich.target.get("sdxECModelProjectName"));
 
@@ -180,7 +187,7 @@ public class CreateFromSourceTest {
         markup.sourceFields.put("sdxECPlan","<style>p{color:red}</style><p>A<br></p><p>B<br><br>C</p>");
         markup.sourceFields.put("sdxECReason","<table><tr><td>A</td><td>B</td></tr></table>");
         markup.sourceFields.put("sdxECCondition","<script>hidden</script><ul><li>A</li><li>B</li></ul>");
-        assert "SUCCESS".equals(run(markup,"ECO").get("status"));
+        assert "SUCCESS".equals(run(markup,"ECO","left").get("status"));
         assert "A\nB\n\nC".equals(markup.target.get("sdxECPlanText")) : markup.target;
         assert "A\nB".equals(markup.target.get("sdxECReasonText"));
         assert "A\nB".equals(markup.target.get("sdxECConditionText"));
@@ -248,10 +255,9 @@ public class CreateFromSourceTest {
         assert "FAIL".equals(run(c,"ECO","left").get("status")) && c.moves == 0 && c.aborted;
         c = fixture();
         c.policy = "sdxUnknown";
-        assert "FAIL".equals(run(c,"ECO").get("status"));
+        assert "FAIL".equals(run(c,"ECO","left").get("status"));
         assert "FAIL".equals(run(fixture(),"BAD").get("status"));
         assert "FAIL".equals(run(fixture(),"ECR",(String[]) null).get("status"));
-        assert "0".equals(run(fixture(),"ECO").get("movedCount"));
         c = fixture();
         c.tx = 1;
         assert "FAIL".equals(run(c,"ECO","left").get("status")) && !c.aborted && c.tx == 1;
