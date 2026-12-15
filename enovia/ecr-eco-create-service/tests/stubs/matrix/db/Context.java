@@ -9,11 +9,12 @@ public class Context {
     public boolean changeNext, failDisconnect, failAttributes, restoreOriginal, corruptAttributes;
     public Map<String,Map<String,Object>> attrs = new HashMap<>(), attrBackup;
     public List<String> events = new ArrayList<>();
+    public boolean dropSelections;
     public Map<String,Object> sourceFields = new HashMap<>();
     public boolean revertFirst;
     public boolean aborted, classified, failSecond, failNumber;
     public String policy = "sdxECR", name, description;
-    public Map<String,String> target = new HashMap<>();
+    public Map<String,Object> target = new HashMap<>();
     public Map<String,String> links = new HashMap<>(), backup;
     public int getTransactionType() { return tx; }
     public boolean commitWithCheck() { commits++; tx = 0; return true; }

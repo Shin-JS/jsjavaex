@@ -258,7 +258,8 @@ public class sdxEcCreateFromSource_mxJPO {
             stage = "COPY_ATTRIBUTES";
             Map<?, ?> original = source.getAttributeMap(context);
             Map<?, ?> available = created.getAttributeMap(context);
-            Map<String, String> values = new HashMap<>();
+            Map<String, Object> values = new HashMap<>();
+            Map<String, StringList> expectedLists = new HashMap<>();
             for (Object key : original.keySet()) {
                 if (!(key instanceof String) || !available.containsKey(key)) continue;
                 String attrName = (String) key;
@@ -266,11 +267,19 @@ public class sdxEcCreateFromSource_mxJPO {
                 if ("sdxECType".equals(attrName) || "sdxECOrganization".equals(attrName)) continue;
                 Object raw = original.get(attrName);
                 if (raw == null) continue;
-                if (!(raw instanceof String)) {
+                if (raw instanceof StringList) {
+                    StringList selected = (StringList) raw;
+                    expectedLists.put(attrName, selected);
+                    Object current = available.get(attrName);
+                    if (selected.equals(current) || (selected.isEmpty() && "".equals(current))) continue;
+                    StringList copy = new StringList();
+                    copy.addAll(selected);
+                    values.put(attrName, copy);
+                } else if (raw instanceof String) {
+                    if (!raw.equals(available.get(attrName))) values.put(attrName, raw);
+                } else {
                     throw new IllegalArgumentException("Unsupported value type for " + attrName);
                 }
-                String value = (String) raw;
-                if (!value.equals(available.get(attrName))) values.put(attrName, value);
             }
             // Derive plain text last so stale source Text fields cannot override the HTML.
             for (String attrName : RICH_FIELDS) {
@@ -279,7 +288,13 @@ public class sdxEcCreateFromSource_mxJPO {
                         || original.get(attrName) == null) continue;
                 HTMLDocument document = new HTMLDocument();
                 // Parse text only, without loading stylesheets or resolving a base URL.
-                String html = ((String) original.get(attrName))
+                Object richValue = original.get(attrName);
+                if (richValue instanceof StringList) {
+                    StringList entries = (StringList) richValue;
+                    if (entries.size() > 1) throw new IllegalArgumentException("Multiple HTML values for " + attrName);
+                    richValue = entries.isEmpty() ? "" : entries.get(0);
+                }
+                String html = ((String) richValue)
                         .replaceAll("(?is)<style\\b[^>]*>.*?</style\\s*>", "")
                         .replaceAll("(?is)<(?:link|base)\\b[^>]*>", "");
                 HTMLEditorKit.ParserCallback reader = document.getReader(0);
@@ -309,6 +324,16 @@ public class sdxEcCreateFromSource_mxJPO {
             values.put("sdxECOrganization", organization);
             values.put("sdxECType", changeKind);
             created.setAttributeValues(context, values);
+            if (!expectedLists.isEmpty()) {
+                Map<?, ?> savedAttributes = created.getAttributeMap(context);
+                for (Map.Entry<String, StringList> entry : expectedLists.entrySet()) {
+                    Object saved = savedAttributes.get(entry.getKey());
+                    StringList expected = entry.getValue();
+                    if (!expected.equals(saved) && !(expected.isEmpty() && "".equals(saved))) {
+                        throw new IllegalStateException("Multi-value attribute mismatch: " + entry.getKey());
+                    }
+                }
+            }
             String description = source.getInfo(context, DomainObject.SELECT_DESCRIPTION);
             if (description != null) created.setDescription(context, description);
 

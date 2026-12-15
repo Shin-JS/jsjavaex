@@ -1,6 +1,7 @@
 import java.util.*;
 import java.util.logging.*;
 import matrix.db.*;
+import matrix.util.StringList;
 
 public class CreateFromSourceTest {
     static Context fixture() {
@@ -184,6 +185,27 @@ public class CreateFromSourceTest {
         assert "A\nB".equals(markup.target.get("sdxECReasonText"));
         assert "A\nB".equals(markup.target.get("sdxECConditionText"));
 
+        Context multi = fixture();
+        StringList selected = new StringList();
+        selected.add("항목, A");
+        selected.add("B|C");
+        StringList one = new StringList();
+        one.add("one");
+        multi.sourceFields.put("Multi", selected);
+        multi.sourceFields.put("Single", one);
+        multi.sourceFields.put("Empty", new StringList());
+        multi.sourceFields.put("Clear", new StringList());
+        assert "SUCCESS".equals(run(multi,"ECN","left").get("status"));
+        assert selected.equals(multi.target.get("Multi")) && selected != multi.target.get("Multi");
+        assert one.equals(multi.target.get("Single"));
+        assert "".equals(multi.target.get("Empty"));
+        assert new StringList().equals(multi.target.get("Clear"));
+        assert multi.bulkWrites == 1 && multi.moves == 1;
+        Context lost = fixture();
+        lost.sourceFields.put("Multi", selected);
+        lost.dropSelections = true;
+        assert "COPY_ATTRIBUTES".equals(run(lost,"ECR","left").get("failedStage"));
+        assert lost.aborted && lost.moves == 0;
         Context invalid = fixture();
         invalid.sourceFields.put("sdxECModel",Arrays.asList("multi"));
         assert "COPY_ATTRIBUTES".equals(run(invalid,"ECR","left").get("failedStage"));

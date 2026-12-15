@@ -19,7 +19,11 @@ public class DomainObject {
     public String getAttributeValue(Context c, String key) { return "NW"; }
     public void setAttributeValue(Context c, String key, String value) { c.singleWrites++; c.target.put(key, value); }
     public void setDescription(Context c, String value) { c.description = value; }
-    public void setAttributeValues(Context c, Map<String,String> values) { c.bulkWrites++; c.target.putAll(values); }
+    public void setAttributeValues(Context c, Map<String,?> values) {
+        c.bulkWrites++;
+        c.target.putAll(values);
+        if (c.dropSelections) c.target.remove("Multi");
+    }
     public Map<String,?> getAttributeMap(Context c) {
         if ("new".equals(id)) return c.target;
         Map<String,Object> values = new HashMap<>();
@@ -32,7 +36,7 @@ public class DomainObject {
         if (!name.startsWith("SDXEC-TMP-NW-")) throw new AssertionError(name);
         c.creates++;
         id = "new";
-        for (String key : c.sourceFields.keySet()) c.target.put(key, "");
+        for (String key : c.sourceFields.keySet()) c.target.put(key, "Clear".equals(key) ? "default" : "");
         for (String key : Arrays.asList("sdxECPlanText","sdxECReasonText","sdxECConditionText"))
             c.target.put(key, "stale");
         c.name = c.failNumber ? name : policy.substring(3) + "-N2612140001";
