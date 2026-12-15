@@ -266,8 +266,9 @@ public class sdxEcCreateFromSource_mxJPO {
             for (Object key : original.keySet()) {
                 if (!(key instanceof String) || !available.containsKey(key)) continue;
                 String attrName = (String) key;
-                // Keep the requested kind and the normalized organization used for numbering.
-                if ("sdxECType".equals(attrName) || "sdxECOrganization".equals(attrName)) continue;
+                // These fields are initialized for the new change.
+                if ("sdxECType".equals(attrName) || "sdxECOrganization".equals(attrName)
+                        || "sdxECProcessStep".equals(attrName)) continue;
                 Object raw = original.get(attrName);
                 if (raw == null) continue;
                 if (raw instanceof StringList) {
@@ -326,6 +327,7 @@ public class sdxEcCreateFromSource_mxJPO {
             }
             values.put("sdxECOrganization", organization);
             values.put("sdxECType", changeKind);
+            values.put("sdxECProcessStep", "STEP1");
             created.setAttributeValues(context, values);
             if (!expectedLists.isEmpty()) {
                 Map<?, ?> savedAttributes = created.getAttributeMap(context);
