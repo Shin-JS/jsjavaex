@@ -43,7 +43,9 @@ public class CreateFromSourceTest {
         for (java.lang.reflect.Method method : sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods()) {
             if (java.lang.reflect.Modifier.isPublic(method.getModifiers())) publicMethods.add(method.getName());
         }
-        assert publicMethods.equals(List.of("createFromSource")) : publicMethods;
+        Collections.sort(publicMethods);
+        assert publicMethods.equals(List.of("createBusFromSource", "createFromSource", "moveRelationships")) : publicMethods;
+        assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 3;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
         for (String kind : Arrays.asList("ECR","ECO","ECN")) {
             for (Object ids : Arrays.asList(null, "", "   ", Collections.emptyList())) {

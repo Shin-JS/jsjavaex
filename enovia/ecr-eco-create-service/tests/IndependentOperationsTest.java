@@ -6,10 +6,19 @@ import matrix.util.StringList;
 import java.util.List;
 import java.util.Map;
 
-public class EcCommonTest {
+public class IndependentOperationsTest {
     private static final String ITEM = "sdxECBSheetItem";
     private static final String BOM = "sdxECBSheetBOM";
     private static final String[] PACKED = {"packed"};
+
+    private static String[] copyArgs(String policy) throws Exception {
+        return JPO.packArgs(Map.of("sourceId", "src", "targetPolicy", policy));
+    }
+
+    private static String[] moveArgs(String target, String type, List<String> ids) throws Exception {
+        return JPO.packArgs(Map.of("sourceId", "src", "targetId", target,
+                "relationshipType", type, "targetObjectIds", ids));
+    }
 
     private static Context active() {
         Context c = CreateFromSourceTest.fixture();
@@ -30,7 +39,7 @@ public class EcCommonTest {
             action.run();
             throw new AssertionError("Expected operation to fail");
         } catch (IllegalArgumentException | IllegalStateException expected) {
-            // The common JPO must propagate the failure to the transaction owner.
+            // The operation must propagate the failure to the transaction owner.
         }
     }
 
@@ -39,16 +48,19 @@ public class EcCommonTest {
             for (String targetPolicy : List.of("sdxECR", "sdxECO", "sdxECN")) {
                 Context c = active();
                 c.policy = sourcePolicy;
+                c.sourceClasses.addAll(List.of("class", "extra", "standard"));
                 c.sourceFields.put("sdxECProcessStep", "STEP3");
                 c.sourceFields.put("sdxECPlan", "<p>복사 확인</p>");
                 StringList multi = new StringList();
                 multi.add("a,b");
                 multi.add("c");
                 c.sourceFields.put("Multi", multi);
-                sdxEcCommon_mxJPO common = new sdxEcCommon_mxJPO(c, null);
-                String id = common.createBusFromSource(c, "src", targetPolicy);
+                sdxEcCreateFromSource_mxJPO common = new sdxEcCreateFromSource_mxJPO(c, null);
+                String id = common.createBusFromSource(c, copyArgs(targetPolicy));
                 assert "new".equals(id) && targetPolicy.equals(c.destinationPolicy);
                 assert c.creates == 1 && c.bulkWrites == 1 && c.classified;
+                assert c.assignedClasses.equals(List.of("class", "extra")) : c.assignedClasses;
+                assert c.sourceClasses.equals(List.of("class", "extra", "standard"));
                 assert "original".equals(c.description) && "copied".equals(c.target.get("Synopsis"));
                 assert targetPolicy.substring(3).equals(c.target.get("sdxECType"));
                 assert "STEP1".equals(c.target.get("sdxECProcessStep"));
@@ -65,15 +77,22 @@ public class EcCommonTest {
         Context copy = active();
         copy.links.clear();
         JPO.args = Map.of("sourceId", "src", "targetPolicy", "sdxECO");
-        String eco = new sdxEcCommon_mxJPO(copy, null).createBusFromSource(copy, PACKED);
+        String eco = new sdxEcCreateFromSource_mxJPO(copy, null).createBusFromSource(copy, PACKED);
         assert "new".equals(eco) && copy.name.startsWith("ECO-") && copy.sheetQueries == 0;
+        assert copy.assignedClasses.equals(List.of("class"));
         assertOwnedByCaller(copy);
         assert copy.commitWithCheck() && copy.commits == 1;
 
+        Context preclassified = active();
+        preclassified.assignedClasses.add("class");
+        preclassified.sourceClasses.add("extra");
+        new sdxEcCreateFromSource_mxJPO(preclassified, null).createBusFromSource(preclassified, copyArgs("sdxECO"));
+        assert preclassified.assignedClasses.equals(List.of("class", "extra"));
+
         Context move = active();
         move.attrs.put("a", Map.of("Order", "4"));
-        int count = new sdxEcCommon_mxJPO(move, null).moveRelationships(
-                move, "src", "existing", ITEM, List.of("left", "right", "left"));
+        int count = new sdxEcCreateFromSource_mxJPO(move, null).moveRelationships(
+                move, moveArgs("existing", ITEM, List.of("left", "right", "left")));
         assert count == 2 && move.creates == 0 && move.bulkWrites == 0 && !move.classified;
         assert "existing,left".equals(move.links.get("new1")) && "right,existing".equals(move.links.get("new2"));
         assert "src,stay".equals(move.links.get("keep")) && !move.links.containsKey("a") && !move.links.containsKey("b");
@@ -85,40 +104,40 @@ public class EcCommonTest {
         packed.links.put("bom1", "right,src");
         JPO.args = Map.of("sourceId", "src", "targetId", "existing", "relationshipType", BOM,
                 "targetObjectIds", "right", "targetObjectCount", "1");
-        Integer moved = new sdxEcCommon_mxJPO(packed, null).moveRelationships(packed, PACKED);
+        Integer moved = new sdxEcCreateFromSource_mxJPO(packed, null).moveRelationships(packed, PACKED);
         assert moved == 1 && packed.creates == 0 && "right,existing".equals(packed.links.get("bomNew1"));
         assert "right,src".equals(packed.links.get("b"));
         assertOwnedByCaller(packed);
 
         Context invalid = active();
-        sdxEcCommon_mxJPO common = new sdxEcCommon_mxJPO(invalid, null);
+        sdxEcCreateFromSource_mxJPO common = new sdxEcCreateFromSource_mxJPO(invalid, null);
         for (String policy : List.of("", "ECO", "Other", "sdxECO2")) {
-            expectFailure(() -> common.createBusFromSource(invalid, "src", policy));
+            expectFailure(() -> common.createBusFromSource(invalid, copyArgs(policy)));
         }
         for (String target : List.of("src", "left", " ")) {
-            expectFailure(() -> common.moveRelationships(invalid, "src", target, ITEM, List.of("left")));
+            expectFailure(() -> common.moveRelationships(invalid, moveArgs(target, ITEM, List.of("left"))));
         }
-        expectFailure(() -> common.moveRelationships(invalid, "src", "existing", ITEM, List.of()));
-        expectFailure(() -> common.moveRelationships(invalid, "src", "existing", "Other", List.of("left")));
+        expectFailure(() -> common.moveRelationships(invalid, moveArgs("existing", ITEM, List.of())));
+        expectFailure(() -> common.moveRelationships(invalid, moveArgs("existing", "Other", List.of("left"))));
         invalid.destinationPolicy = "Other";
-        expectFailure(() -> common.moveRelationships(invalid, "src", "existing", ITEM, List.of("left")));
+        expectFailure(() -> common.moveRelationships(invalid, moveArgs("existing", ITEM, List.of("left"))));
         invalid.destinationPolicy = "sdxECO";
         invalid.links.put("duplicate", "right,existing");
-        expectFailure(() -> common.moveRelationships(invalid, "src", "existing", ITEM, List.of("left","right")));
+        expectFailure(() -> common.moveRelationships(invalid, moveArgs("existing", ITEM, List.of("left","right"))));
         assert invalid.events.isEmpty() && invalid.creates == 0;
         assertOwnedByCaller(invalid);
 
         Context inactive = CreateFromSourceTest.fixture();
-        sdxEcCommon_mxJPO unowned = new sdxEcCommon_mxJPO(inactive, null);
-        expectFailure(() -> unowned.createBusFromSource(inactive, "src", "sdxECO"));
-        expectFailure(() -> unowned.moveRelationships(inactive, "src", "existing", ITEM, List.of("left")));
+        sdxEcCreateFromSource_mxJPO unowned = new sdxEcCreateFromSource_mxJPO(inactive, null);
+        expectFailure(() -> unowned.createBusFromSource(inactive, copyArgs("sdxECO")));
+        expectFailure(() -> unowned.moveRelationships(inactive, moveArgs("existing", ITEM, List.of("left"))));
         assert inactive.creates == 0 && inactive.events.isEmpty() && inactive.tx == 0;
 
         Context composed = active();
-        sdxEcCommon_mxJPO service = new sdxEcCommon_mxJPO(composed, null);
-        String id = service.createBusFromSource(composed, "src", "sdxECO");
+        sdxEcCreateFromSource_mxJPO service = new sdxEcCreateFromSource_mxJPO(composed, null);
+        String id = service.createBusFromSource(composed, copyArgs("sdxECO"));
         composed.failSecond = true;
-        expectFailure(() -> service.moveRelationships(composed, "src", id, ITEM, List.of("left", "right")));
+        expectFailure(() -> service.moveRelationships(composed, moveArgs(id, ITEM, List.of("left", "right"))));
         assertOwnedByCaller(composed);
         assert composed.creates == 1 && composed.moves == 2;
         ContextUtil.abortTransaction(composed);

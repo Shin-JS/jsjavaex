@@ -66,7 +66,12 @@ public class DomainObject {
             }
             return rows;
         }
-        if ("Subclass".equals(rel) || c.classified) rows.add(Collections.singletonMap("id","class"));
+        if ("Classified Item".equals(rel)) {
+            for (String classId : "src".equals(id) ? c.sourceClasses : c.assignedClasses)
+                rows.add(Collections.singletonMap("id", classId));
+        } else if ("Subclass".equals(rel)) {
+            rows.add(Collections.singletonMap("id","class"));
+        }
         return rows;
     }
 }
