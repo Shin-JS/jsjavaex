@@ -3,6 +3,10 @@ import java.util.*;
 
 public class Context {
     public static final int TRANSACTION_TYPE_INACTIVE = 0;
+    public static final int TRANSACTION_TYPE_UPDATE = 1;
+    public int sheetQueries;
+    public String destinationPolicy = "sdxECO";
+    public boolean changeOnCreate;
     public int singleWrites, bulkWrites;
     public int tx, moves, commits, creates, duplicateAt, omitAt;
     public List<Integer> reads = new ArrayList<>();

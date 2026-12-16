@@ -1,17 +1,67 @@
-# ECR·ECO·ECN 원본에서 신규 변경 객체 생성
+# ECR·ECO·ECN 복사 생성과 관계 이동
 
-`sdxEcCreateFromSource.createFromSource`는 원본 Bus를 유지하고 선택한 연결을 해제한 뒤 새 Bus에 같은 방향으로 다시 연결한다. Connection ID가 새로 발급된다. 선택한 상대 Bus의 object ID를 targetObjectIds로 전달한다. 기존 connectionIds 입력은 지원하지 않는다.
+| 업무 | 호출 메소드 | 반환값 | 트랜잭션 관리 |
+|---|---|---|---|
+| 원본 속성으로 신규 Bus만 생성 | `sdxEcCommon.createBusFromSource` | 신규 Bus ID (String) | 호출하는 업무 JPO |
+| 기존 Bus 사이에서 선택한 관계만 이동 | `sdxEcCommon.moveRelationships` | 이동 건수 (int, JPO.invoke에서는 Integer) | 호출하는 업무 JPO |
+| 신규 Bus를 생성하고 선택한 관계도 이동 | `sdxEcCreateFromSource.createFromSource` | 기존 결과 Map | 분리 생성 JPO |
 
-기존 일반 생성 JPO는 그대로 둔다. 원본 기반 생성은 `sdxEcCreateFromSource_mxJPO.java`를 별도 JPO로 등록해 호출한다. 두 JPO는 서로 호출하지 않는다.
+## 적용 순서
 
-## 분리 생성 내부 흐름
+1. [sdxEcCommon_mxJPO.java](jpo/sdxEcCommon_mxJPO.java)를 `sdxEcCommon`으로 추가한다.
+2. [sdxEcCreateFromSource_mxJPO.java](jpo/sdxEcCreateFromSource_mxJPO.java)를 갱신한다. 분리 생성 JPO에서 공통 클래스를 직접 참조하므로 두 소스를 같은 패키지와 클래스 로더에서 사용할 수 있게 함께 컴파일·배포한다. 외부 JPO 환경에서는 내부 클래스 파일도 포함한다.
+3. 위젯과 일반 생성 JPO `sdxEcrEcoCreateService`는 그대로 사용한다.
 
-외부 호출은 기존과 같이 `createFromSource` 한 번으로 끝난다. 이 메소드가 입력과 원본, 선택한 연결을 먼저 검증한 후 아래 두 private 메소드를 순서대로 호출한다.
+## 다른 업무 JPO에서 공통 기능 호출
 
-1. `createBusAndCopyAttributes`가 신규 Bus를 생성하고 채번과 분류를 확인한다. 공통 속성과 Description을 복사하고 `sdxECProcessStep`을 `STEP1`로 초기화한 뒤 신규 객체와 ID, 이름을 반환한다.
-2. `moveRelationships`가 선택한 연결마다 원본에서 disconnect한 뒤 신규 Bus에 같은 방향으로 connect한다. 관계 속성을 복사하고 이동 결과를 검증한 뒤 이동 건수를 반환한다.
+아래 예시는 **호출자가 이미 시작한 UPDATE 트랜잭션 안에서** 실행한다. 공통 JPO는 트랜잭션을 시작하거나 종료하지 않는다. UPDATE 트랜잭션이 없으면 쓰기 전에 거부한다. 실패 시 예외가 전달되므로 트랜잭션 소유자가 전체 작업을 롤백한다. 공통 JPO가 반환한 ID나 건수는 호출자 커밋 후 확정된다.
 
-트랜잭션은 `createFromSource`에서만 관리한다. 속성 복사에 실패하면 관계 이동을 시작하지 않는다. 이동 도중 실패하면 신규 Bus 생성과 앞서 옮긴 연결까지 함께 롤백한다.
+### ECR에서 ECO만 복사 생성
+
+```java
+sdxEcCommon_mxJPO common = new sdxEcCommon_mxJPO(context, null);
+String ecoId = common.createBusFromSource(context, ecrId, "sdxECO");
+```
+
+`targetPolicy`는 실제 정책명 `sdxECR`, `sdxECO`, `sdxECN` 중 하나다. 원본에 BSheet 연결이 없어도 된다. 신규 Bus를 채번하고 Definition 분류를 적용한 뒤 공통 속성과 Description을 복사한다. `sdxECType`은 대상 정책에 맞춰 설정하고 `sdxECProcessStep`은 `STEP1`로 초기화한다. 원본의 BSheet 연결은 조회하거나 이동하지 않는다. ECR과 ECO 사이에 별도의 업무 관계가 필요하면 호출자가 이어서 연결한다.
+
+다른 JPO에서 `JPO.invoke`를 쓸 때는 같은 두 값을 Map으로 전달한다.
+
+```java
+Map<String, Object> input = new HashMap<>();
+input.put("sourceId", ecrId);
+input.put("targetPolicy", "sdxECO");
+String ecoId = (String) JPO.invoke(context, "sdxEcCommon", null,
+        "createBusFromSource", JPO.packArgs(input), String.class);
+```
+
+### 기존 Bus 사이에서 관계만 이동
+
+```java
+sdxEcCommon_mxJPO common = new sdxEcCommon_mxJPO(context, null);
+int movedCount = common.moveRelationships(context, sourceId, targetId,
+        "sdxECBSheetItem", selectedItemIds);
+```
+
+`targetId`는 연결을 받을 기존 변경 객체 ID다. `targetObjectIds`는 반대쪽에 연결된 품목 또는 BOM의 **Bus ID 목록**이다. 기존 연결 ID를 넘기지 않는다. 원본과 목적지는 모두 허용된 변경 객체여야 한다. 목적지가 원본 또는 선택한 상대 Bus와 같거나, 목적지에 같은 타입의 연결이 이미 존재하면 첫 disconnect 전에 거부한다. 신규 Bus 생성과 Bus 속성 복사는 수행하지 않는다.
+
+```java
+Map<String, Object> input = new HashMap<>();
+input.put("sourceId", sourceId);
+input.put("targetId", targetId);
+input.put("relationshipType", "sdxECBSheetItem");
+input.put("targetObjectIds", new ArrayList<>(selectedItemIds));
+Integer movedCount = (Integer) JPO.invoke(context, "sdxEcCommon", null,
+        "moveRelationships", JPO.packArgs(input), Integer.class);
+```
+
+## 기존 분리 생성 흐름
+
+위젯은 `sdxEcCreateFromSource.createFromSource`를 한 번 호출한다. 이 메소드가 입력과 원본, 선택한 연결을 검증하고 `changeKind`를 정책명으로 변환한다. 예를 들어 `ECO`는 `sdxECO`가 된다.
+
+1. 공통 `createBusFromSource`가 신규 Bus를 생성하고 속성을 복사한다.
+2. 공통 `moveRelationships`가 생성 전에 검증한 연결 정보를 다시 대조한 뒤 원본에서 disconnect하고 신규 Bus에 같은 방향으로 connect한다. 관계 속성을 복사하고 이동 결과를 검증한다.
+3. 분리 생성 JPO가 한 번만 커밋한다. 속성 복사에 실패하면 이동을 시작하지 않는다. 이동 중 실패하면 신규 Bus와 앞서 옮긴 연결까지 함께 롤백한다.
 
 ## 이동할 관계 선택
 
@@ -31,7 +81,7 @@ createFromSource(UM5Tools, options.itemId, "ECO", selectedTargetObjectIds, onOk,
 - targetObjectIds는 쉼표 구분 문자열 또는 List다. 선택 건수 targetObjectCount는 선택 사항이다. 예시는 ID 목록 앞에 건수를 보내고, JPO는 받은 건수가 다르면 생성 전에 거부한다. 이 검사는 요청 크기 제한을 늘리지 않는다.
 - 선택이 없으면 예제 JS가 요청 전에 오류를 발생시킨다.
 
-## 서버 호출 예시
+## 분리 생성 서버 호출 예시
 
 활성 트랜잭션이 없는 Context에서 호출한다. 호출자가 원본의 실제 object ID와 선택 행의 상대 Bus object ID를 전달한다.
 
@@ -71,8 +121,10 @@ String newId = (String) result.get("id");
 | 리치 텍스트 | sdxECPlan, sdxECReason, sdxECCondition의 HTML을 유지하고 대상에 대응하는 Text 속성이 있으면 HTML에서 다시 추출한다. |
 | 제외 | 신규 Bus에 없는 속성, 파일, 이력, 미선택 연결 |
 
-## 12월 14일 로컬 검증
+## 서버 적용 시 확인할 항목
 
+- 공통 JPO에서 관계가 없는 ECR을 ECO로 복사하고 원본과 새 번호, 공통 속성을 비교한다. 호출자가 롤백하면 새 객체도 사라지는지 확인한다.
+- 기존 ECO 사이에서 관계만 이동해 Bus 수와 속성이 유지되는지 확인한다.
 - 서버 SDK로 JPO를 컴파일하고 sdxECN 정책 및 sdxEcrNumbering의 즉시 실행 Create Action 등록을 확인한다.
 - 연결이 없는 대상 Bus ID를 전달해 생성 전 거부되는지 확인한다. 서버 JDK의 java.desktop 모듈과 CKEditor 표, 목록, 줄바꿈의 PlainText 결과도 확인한다.
 - 테스트용 원본에서 연결 ID, From, To, 관계 속성을 기록한다. 일부만 선택해 이동 후 기존 ID가 없어지고 새 ID가 발급되었는지 확인한다. 관계 속성, 반대편 객체, 미선택 연결, 원본 분류가 유지되는지 비교한다.

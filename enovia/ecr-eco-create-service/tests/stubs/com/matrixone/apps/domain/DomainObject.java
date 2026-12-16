@@ -12,7 +12,7 @@ public class DomainObject {
     public String getId(Context c) { return id; }
     public String getInfo(Context c, String key) {
         if ("type".equals(key)) return "sdxECChangeAction";
-        if ("policy".equals(key)) return c.policy;
+        if ("policy".equals(key)) return "src".equals(id) ? c.policy : c.destinationPolicy;
         if ("description".equals(key)) return "original";
         return c.name;
     }
@@ -35,6 +35,8 @@ public class DomainObject {
     public void createObject(Context c, String type, String name, String rev, String policy, String vault) {
         if (!name.startsWith("SDXEC-TMP-NW-")) throw new AssertionError(name);
         c.creates++;
+        c.destinationPolicy = policy;
+        if (c.changeOnCreate) c.links.put("a", "src,changed");
         id = "new";
         for (String key : c.sourceFields.keySet()) c.target.put(key, "Clear".equals(key) ? "default" : "");
         for (String key : Arrays.asList("sdxECPlanText","sdxECReasonText","sdxECConditionText"))
@@ -50,6 +52,7 @@ public class DomainObject {
     public MapList getRelatedObjects(Context c, String rel, Object... ignored) {
         MapList rows = new MapList();
         if ("sdxECBSheetItem".equals(rel) || "sdxECBSheetBOM".equals(rel)) {
+            c.sheetQueries++;
             assert "*".equals(ignored[0]) && ((List<?>) ignored[1]).contains("id");
             assert ((List<?>) ignored[2]).contains("id[connection]");
             assert (boolean) ignored[3] && (boolean) ignored[4] && (short) ignored[5] == 1;
