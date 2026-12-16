@@ -29,6 +29,8 @@ import java.util.logging.Logger;
 
 public class sdxEcCreateFromSource_mxJPO {
     private static final List<String> POLICIES = Arrays.asList("sdxECR", "sdxECO", "sdxECN");
+    private static final List<String> COPY_STAGES = Arrays.asList(
+            "SOURCE", "CLASS_LOOKUP", "CREATE", "NUMBERING", "CLASSIFICATION", "COPY_ATTRIBUTES");
     private static final int BATCH_SIZE = 500;
     private static final List<String> RICH_FIELDS = Arrays.asList(
             "sdxECPlan", "sdxECReason", "sdxECCondition");
@@ -147,10 +149,11 @@ public class sdxEcCreateFromSource_mxJPO {
             result.put("name", name);
             result.put("movedCount", Integer.toString(movedCount));
         } catch (Exception failure) {
-            if (failure instanceof CopyFailure) {
-                result.put("failedStage", ((CopyFailure) failure).stage);
-            }
             String stage = result.get("failedStage");
+            if ("CREATE".equals(stage) && failure.getCause() != null && COPY_STAGES.contains(failure.getMessage())) {
+                stage = failure.getMessage();
+                result.put("failedStage", stage);
+            }
             logger.log(Level.WARNING, "Could not create change action at " + stage, failure);
         } finally {
             if (transactionStarted) {
@@ -376,7 +379,8 @@ public class sdxEcCreateFromSource_mxJPO {
             if (description != null) created.setDescription(context, description);
             return id;
         } catch (Exception failure) {
-            throw new CopyFailure(stage, failure);
+            // Keep the stage code separate from the original exception and its diagnostic message.
+            throw new Exception(stage, failure);
         }
     }
 
@@ -564,16 +568,6 @@ public class sdxEcCreateFromSource_mxJPO {
             if (byTarget.containsValue(null) || new HashSet<>(byTarget.values()).size() != byTarget.size()) {
                 throw new IllegalArgumentException("Expected one unique connection per selected target");
             }
-        }
-    }
-
-    private static final class CopyFailure extends Exception {
-        private static final long serialVersionUID = 1L;
-        final String stage;
-
-        CopyFailure(String stage, Exception cause) {
-            super(stage + " failed: " + cause.getMessage(), cause);
-            this.stage = stage;
         }
     }
 }
