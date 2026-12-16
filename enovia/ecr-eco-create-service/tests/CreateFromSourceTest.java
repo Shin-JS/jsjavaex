@@ -39,7 +39,11 @@ public class CreateFromSourceTest {
     }
 
     public static void main(String[] args) {
-        assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 1;
+        List<String> publicMethods = new ArrayList<>();
+        for (java.lang.reflect.Method method : sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods()) {
+            if (java.lang.reflect.Modifier.isPublic(method.getModifiers())) publicMethods.add(method.getName());
+        }
+        assert publicMethods.equals(List.of("createFromSource")) : publicMethods;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
         for (String kind : Arrays.asList("ECR","ECO","ECN")) {
             for (Object ids : Arrays.asList(null, "", "   ", Collections.emptyList())) {
@@ -151,7 +155,11 @@ public class CreateFromSourceTest {
             failed.failAttributes = failure.equals("attributes");
             failed.restoreOriginal = failure.equals("restore");
             failed.corruptAttributes = failure.equals("corrupt");
-            assert "MOVE_CONNECTIONS".equals(run(failed,"ECN","left","right").get("failedStage"));
+            Map<String,String> result = run(failed,"ECN","left","right");
+            assert "MOVE_CONNECTIONS".equals(result.get("failedStage"));
+            assert "FAIL".equals(result.get("status")) && result.get("id") == null;
+            assert !result.containsKey("name") && !result.containsKey("movedCount");
+            assert failed.creates == 1 && failed.bulkWrites == 1 && failed.target.isEmpty();
             assert failed.aborted && failed.commits == 0 && failed.name == null;
             assert failed.links.equals(fixture().links) && failed.attrs.equals(Map.of("a",Map.of("Order","10")));
         }
@@ -215,7 +223,8 @@ public class CreateFromSourceTest {
         lost.sourceFields.put("Multi", selected);
         lost.dropSelections = true;
         assert "COPY_ATTRIBUTES".equals(run(lost,"ECR","left").get("failedStage"));
-        assert lost.aborted && lost.moves == 0;
+        assert lost.aborted && lost.commits == 0 && lost.moves == 0 && lost.events.isEmpty();
+        assert lost.target.isEmpty() && lost.links.equals(fixture().links);
         Context invalid = fixture();
         invalid.sourceFields.put("sdxECModel",Arrays.asList("multi"));
         assert "COPY_ATTRIBUTES".equals(run(invalid,"ECR","left").get("failedStage"));
@@ -228,6 +237,7 @@ public class CreateFromSourceTest {
                 c.attrs.put("b", Map.of("Note", "other"));
                 Map<String,String> result = run(c,kind,"left","right");
                 assert "SUCCESS".equals(result.get("status")) && "new".equals(result.get("id"));
+                assert (kind + "-N2612140001").equals(result.get("name"));
                 assert !result.containsKey("failedStage");
                 assert "2".equals(result.get("movedCount")) && c.tx == 0;
                 assert "new,left".equals(c.links.get("new1")) && "right,new".equals(c.links.get("new2"));
@@ -255,7 +265,9 @@ public class CreateFromSourceTest {
         assert c.moves == 2 && c.aborted && c.name == null && c.links.equals(fixture().links);
         c = fixture();
         c.failNumber = true;
-        assert "FAIL".equals(run(c,"ECO","left").get("status")) && c.moves == 0 && c.aborted;
+        Map<String,String> numberingFailure = run(c,"ECO","left");
+        assert "FAIL".equals(numberingFailure.get("status")) && "NUMBERING".equals(numberingFailure.get("failedStage"));
+        assert c.bulkWrites == 0 && c.events.isEmpty() && c.aborted;
         c = fixture();
         c.policy = "sdxUnknown";
         assert "FAIL".equals(run(c,"ECO","left").get("status"));

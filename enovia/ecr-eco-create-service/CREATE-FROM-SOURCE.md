@@ -4,6 +4,15 @@
 
 기존 일반 생성 JPO는 그대로 둔다. 원본 기반 생성은 `sdxEcCreateFromSource_mxJPO.java`를 별도 JPO로 등록해 호출한다. 두 JPO는 서로 호출하지 않는다.
 
+## 분리 생성 내부 흐름
+
+외부 호출은 기존과 같이 `createFromSource` 한 번으로 끝난다. 이 메소드가 입력과 원본, 선택한 연결을 먼저 검증한 후 아래 두 private 메소드를 순서대로 호출한다.
+
+1. `createBusAndCopyAttributes`가 신규 Bus를 생성하고 채번과 분류를 확인한다. 공통 속성과 Description을 복사하고 `sdxECProcessStep`을 `STEP1`로 초기화한 뒤 신규 객체와 ID, 이름을 반환한다.
+2. `moveRelationships`가 선택한 연결마다 원본에서 disconnect한 뒤 신규 Bus에 같은 방향으로 connect한다. 관계 속성을 복사하고 이동 결과를 검증한 뒤 이동 건수를 반환한다.
+
+트랜잭션은 `createFromSource`에서만 관리한다. 속성 복사에 실패하면 관계 이동을 시작하지 않는다. 이동 도중 실패하면 신규 Bus 생성과 앞서 옮긴 연결까지 함께 롤백한다.
+
 ## 이동할 관계 선택
 
 연결을 이동할 때는 `relationshipType`에 `sdxECBSheetItem` 또는 `sdxECBSheetBOM` 중 하나를 정확히 지정한다. `changeKind`와 독립적으로 선택한다. JPO에서 허용하는 두 이름은 고정이며 기존 JVM 설정 `sdx.ec.movableRelationships`는 사용하지 않는다.
