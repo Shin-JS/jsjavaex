@@ -48,7 +48,7 @@ public class SdxEccaAttributeService extends RestService {
             if (state == null || !state.matches("[\\p{L}\\p{N}_ .:-]{1,128}") ||
                     !state.equals(state.trim())) return error(400, "INVALID_STATE");
             String organization = organizationCode == null ? "MX" : organizationCode;
-            if (!"MX".equals(organization) && !"NW".equals(organization)) return error(400, "INVALID_ORGANIZATION");
+            if (!organization.matches("[A-Z]+")) return error(400, "INVALID_ORGANIZATION");
             StringList selects = new StringList();
             // 등록창은 저장에 사용하는 policy를 전달합니다. 기존 상태 전용 호출은 유지합니다.
             if (policy != null && (!policy.matches("[A-Za-z0-9_]{3,128}"))) {

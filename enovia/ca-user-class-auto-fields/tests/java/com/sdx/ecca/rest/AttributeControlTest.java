@@ -106,7 +106,11 @@ public class AttributeControlTest {
         check(result.getStatus()==200 && json(result).getString("organization").equals("NW"),"NW response");
         check(DomainObject.where.contains("sdxECAttributeOrganization] == 'NW'"),"NW query");
         check(new SdxEccaAttributeService().readControl(null,"CREATE","sdxECR","MX").getStatus()==409,"Reject NW rows for MX");
-        check(new SdxEccaAttributeService().readControl(null,"CREATE","sdxECR","VD").getStatus()==400,"Unknown organization");
+        DomainObject.rows=Collections.emptyList();
+        result=new SdxEccaAttributeService().readControl(null,"CREATE","sdxECR","VD");
+        check(result.getStatus()==200 && json(result).getString("organization").equals("VD"),"VD response");
+        check(DomainObject.where.contains("sdxECAttributeOrganization] == 'VD'"),"VD query");
+        check(new SdxEccaAttributeService().readControl(null,"CREATE","sdxECR","VD'").getStatus()==400,"Invalid organization");
         int policyCalls=DomainObject.calls;
         for (String invalid : Arrays.asList("", "EC", "sdxECR' || true", "sdxECR ")) {
             check(new SdxEccaAttributeService().readControl(null,"CREATE",invalid,null).getStatus()==400,

@@ -312,7 +312,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControlService", [
         }
         var state = request.state;
         var organization = request.organizationCode === undefined ? "MX" : request.organizationCode;
-        if (organization !== "MX" && organization !== "NW") {
+        if (typeof organization !== "string" || !/^[A-Z]+$/.test(organization)) {
             return Promise.reject(new Error("속성 제어 조회 사업부를 확인해 주세요."));
         }
         var policy = request.policy;

@@ -227,7 +227,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
             createModel.getSecurityContext() : attrs && attrs.SecurityContext && attrs.SecurityContext.value;
         context = context || settings && settings.securityContext;
         var code = settings && settings.organizationCode;
-        if (code !== undefined && code !== "MX" && code !== "NW") throw new Error("ECR 발의 사업부를 확인해 주세요.");
+        if (code !== undefined && (typeof code !== "string" || !/^[A-Z]+$/.test(code))) throw new Error("ECR 발의 사업부를 확인해 주세요.");
         var rule = null, configError = null;
         var typeDisplay = settingsValues.typeDisplay || "hidden";
         try {
