@@ -46,6 +46,7 @@ public class CreateFromSourceTest {
         Collections.sort(publicMethods);
         assert publicMethods.equals(List.of("createBusFromSource", "createFromSource", "moveRelationships")) : publicMethods;
         assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 3;
+        assert sdxEcCreateFromSource_mxJPO.class.getDeclaredClasses().length == 0;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
         for (String kind : Arrays.asList("ECR","ECO","ECN")) {
             for (Object ids : Arrays.asList(null, "", "   ", Collections.emptyList())) {

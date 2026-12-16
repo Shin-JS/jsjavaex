@@ -90,15 +90,62 @@ public class sdxEcCreateFromSource_mxJPO {
 
             // Snapshot the selected connections before the Create Action can change them.
             result.put("failedStage", "CONNECTION_SELECTION");
-            Selection selected = new Selection(context, source, programMap);
+            Object requestedType = programMap.get("relationshipType");
+            if (!"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
+                throw new IllegalArgumentException("Expected sdxECBSheetItem or sdxECBSheetBOM");
+            }
+            String relationshipType = (String) requestedType;
+            Object ids = programMap.get("targetObjectIds");
+            if (ids instanceof String) ids = Arrays.asList(((String) ids).split(",", -1));
+            if (!(ids instanceof List<?>) || ((List<?>) ids).isEmpty()) {
+                throw new IllegalArgumentException("Select at least one target object");
+            }
+            List<?> peers = (List<?>) ids;
+            if (programMap.containsKey("targetObjectCount")
+                    && !String.valueOf(peers.size()).equals(String.valueOf(programMap.get("targetObjectCount")))) {
+                throw new IllegalArgumentException("Target object count mismatch");
+            }
+            Map<String, String> byTarget = new LinkedHashMap<>();
+            for (Object peer : peers) {
+                if (!(peer instanceof String) || ((String) peer).trim().isEmpty()) {
+                    throw new IllegalArgumentException("Missing target object ID");
+                }
+                byTarget.put(((String) peer).trim(), null);
+            }
+
+            StringList busFields = new StringList();
+            busFields.add(DomainObject.SELECT_ID);
+            StringList relFields = new StringList();
+            relFields.add("id[connection]");
+            MapList links = source.getRelatedObjects(context, relationshipType, "*",
+                    busFields, relFields, true, true, (short) 1, null, null, 0);
+            for (Object link : links) {
+                Map<?, ?> row = (Map<?, ?>) link;
+                String peer = (String) row.get(DomainObject.SELECT_ID);
+                if (!byTarget.containsKey(peer)) continue;
+                String relId = (String) row.get("id[connection]");
+                if (relId == null || relId.trim().isEmpty() || byTarget.put(peer, relId) != null) {
+                    throw new IllegalArgumentException("Missing or ambiguous connection for target: " + peer);
+                }
+            }
+            HashSet<String> originalIds = new HashSet<>(byTarget.values());
+            if (originalIds.contains(null) || originalIds.size() != byTarget.size()) {
+                throw new IllegalArgumentException("Expected one unique connection per selected target");
+            }
+            StringList fields = new StringList();
+            fields.add("id");
+            fields.add("type");
+            fields.add("from.id");
+            fields.add("to.id");
+
             String sourceId = source.getId(context);
             Map<String, String[]> connections = new LinkedHashMap<>();
-            String[] connectionIds = selected.byTarget.values().toArray(new String[0]);
+            String[] connectionIds = byTarget.values().toArray(new String[0]);
             for (int start = 0; start < connectionIds.length; start += BATCH_SIZE) {
                 int end = Math.min(start + BATCH_SIZE, connectionIds.length);
                 String[] batch = Arrays.copyOfRange(connectionIds, start, end);
                 HashSet<String> pending = new HashSet<>(Arrays.asList(batch));
-                MapList rows = DomainRelationship.getInfo(context, batch, selected.fields);
+                MapList rows = DomainRelationship.getInfo(context, batch, fields);
                 for (Object item : rows) {
                     Map<?, ?> row = (Map<?, ?>) item;
                     String relId = (String) row.get("id");
@@ -106,7 +153,7 @@ public class sdxEcCreateFromSource_mxJPO {
                     String type = (String) row.get("type");
                     String from = (String) row.get("from.id");
                     String to = (String) row.get("to.id");
-                    if (!selected.type.equals(type)) {
+                    if (!relationshipType.equals(type)) {
                         throw new IllegalArgumentException("Relationship type mismatch: " + relId);
                     }
                     if (from == null || from.trim().isEmpty() || to == null || to.trim().isEmpty()
@@ -114,7 +161,7 @@ public class sdxEcCreateFromSource_mxJPO {
                         throw new IllegalArgumentException("Exactly one endpoint must be the source");
                     }
                     String target = sourceId.equals(from) ? to : from;
-                    if (!relId.equals(selected.byTarget.get(target))) {
+                    if (!relId.equals(byTarget.get(target))) {
                         throw new IllegalStateException("Target changed during selection: " + relId);
                     }
                     connections.put(relId, new String[] {from, to, type});
@@ -133,8 +180,8 @@ public class sdxEcCreateFromSource_mxJPO {
             Map<String, Object> move = new HashMap<>();
             move.put("sourceId", sourceId);
             move.put("targetId", id);
-            move.put("relationshipType", selected.type);
-            move.put("targetObjectIds", new ArrayList<>(selected.byTarget.keySet()));
+            move.put("relationshipType", relationshipType);
+            move.put("targetObjectIds", new ArrayList<>(byTarget.keySet()));
             move.put("expectedConnections", connections);
             int movedCount = moveRelationships(context, JPO.packArgs(move));
 
@@ -406,15 +453,64 @@ public class sdxEcCreateFromSource_mxJPO {
             }
         }
         sourceId = source.getId(context);
-        Selection selected = new Selection(context, source, input);
+
+        // Resolve the current links even when called independently of createFromSource.
+        Object requestedType = input.get("relationshipType");
+        if (!"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
+            throw new IllegalArgumentException("Expected sdxECBSheetItem or sdxECBSheetBOM");
+        }
+        String relationshipType = (String) requestedType;
+        Object ids = input.get("targetObjectIds");
+        if (ids instanceof String) ids = Arrays.asList(((String) ids).split(",", -1));
+        if (!(ids instanceof List<?>) || ((List<?>) ids).isEmpty()) {
+            throw new IllegalArgumentException("Select at least one target object");
+        }
+        List<?> peers = (List<?>) ids;
+        if (input.containsKey("targetObjectCount")
+                && !String.valueOf(peers.size()).equals(String.valueOf(input.get("targetObjectCount")))) {
+            throw new IllegalArgumentException("Target object count mismatch");
+        }
+        Map<String, String> byTarget = new LinkedHashMap<>();
+        for (Object peer : peers) {
+            if (!(peer instanceof String) || ((String) peer).trim().isEmpty()) {
+                throw new IllegalArgumentException("Missing target object ID");
+            }
+            byTarget.put(((String) peer).trim(), null);
+        }
+
+        StringList busFields = new StringList();
+        busFields.add(DomainObject.SELECT_ID);
+        StringList relFields = new StringList();
+        relFields.add("id[connection]");
+        MapList links = source.getRelatedObjects(context, relationshipType, "*",
+                busFields, relFields, true, true, (short) 1, null, null, 0);
+        for (Object link : links) {
+            Map<?, ?> row = (Map<?, ?>) link;
+            String peer = (String) row.get(DomainObject.SELECT_ID);
+            if (!byTarget.containsKey(peer)) continue;
+            String relId = (String) row.get("id[connection]");
+            if (relId == null || relId.trim().isEmpty() || byTarget.put(peer, relId) != null) {
+                throw new IllegalArgumentException("Missing or ambiguous connection for target: " + peer);
+            }
+        }
+        HashSet<String> originalIds = new HashSet<>(byTarget.values());
+        if (originalIds.contains(null) || originalIds.size() != byTarget.size()) {
+            throw new IllegalArgumentException("Expected one unique connection per selected target");
+        }
+        StringList fields = new StringList();
+        fields.add("id");
+        fields.add("type");
+        fields.add("from.id");
+        fields.add("to.id");
+
         String destinationId = target.getId(context);
-        if (sourceId.equals(destinationId) || selected.byTarget.containsKey(destinationId)) {
+        if (sourceId.equals(destinationId) || byTarget.containsKey(destinationId)) {
             throw new IllegalArgumentException("Destination must differ from the source and selected peers");
         }
-        MapList existing = target.getRelatedObjects(context, selected.type, "*",
-                selected.busFields, selected.relFields, true, true, (short) 1, null, null, 0);
+        MapList existing = target.getRelatedObjects(context, relationshipType, "*",
+                busFields, relFields, true, true, (short) 1, null, null, 0);
         for (Object link : existing) {
-            if (selected.byTarget.containsKey(((Map<?, ?>) link).get(DomainObject.SELECT_ID))) {
+            if (byTarget.containsKey(((Map<?, ?>) link).get(DomainObject.SELECT_ID))) {
                 throw new IllegalArgumentException("Selected peer already connected to destination");
             }
         }
@@ -422,33 +518,32 @@ public class sdxEcCreateFromSource_mxJPO {
         Map<String, String[]> replacements = new LinkedHashMap<>();
         Map<String, Map<?, ?>> savedAttributes = new HashMap<>();
         Map<?, ?> expectedConnections = (Map<?, ?>) input.get("expectedConnections");
-        HashSet<String> originalIds = new HashSet<>(selected.byTarget.values());
         if (expectedConnections != null && !originalIds.equals(expectedConnections.keySet())) {
             throw new IllegalStateException("Selected connections changed during creation");
         }
         // A previous move can trigger a change to a later connection.
-        for (Map.Entry<String, String> entry : selected.byTarget.entrySet()) {
+        for (Map.Entry<String, String> entry : byTarget.entrySet()) {
             String peerId = entry.getKey();
             String relId = entry.getValue();
-            MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, selected.fields);
+            MapList rows = DomainRelationship.getInfo(context, new String[] {relId}, fields);
             if (rows.size() != 1) throw new IllegalStateException("Missing or ambiguous connection");
             Map<?, ?> row = (Map<?, ?>) rows.get(0);
             String from = (String) row.get("from.id");
             String to = (String) row.get("to.id");
             boolean sourceFrom = sourceId.equals(from);
-            if (!relId.equals(row.get("id")) || !selected.type.equals(row.get("type"))
+            if (!relId.equals(row.get("id")) || !relationshipType.equals(row.get("type"))
                     || sourceFrom == sourceId.equals(to) || !peerId.equals(sourceFrom ? to : from)) {
                 throw new IllegalStateException("Invalid endpoints for connection: " + relId);
             }
             if (expectedConnections != null) {
                 String[] ends = (String[]) expectedConnections.get(relId);
-                if (!from.equals(ends[0]) || !to.equals(ends[1]) || !selected.type.equals(ends[2])) {
+                if (!from.equals(ends[0]) || !to.equals(ends[1]) || !relationshipType.equals(ends[2])) {
                     throw new IllegalStateException("Connection changed before transfer: " + relId);
                 }
             }
             Map<?, ?> attributes = new HashMap<>(new DomainRelationship(relId).getAttributeMap(context, true));
             DomainRelationship.disconnect(context, relId);
-            Map<?, ?> connected = DomainRelationship.connect(context, target, selected.type,
+            Map<?, ?> connected = DomainRelationship.connect(context, target, relationshipType,
                     sourceFrom, new String[] {peerId});
             String newRelId = (String) connected.get(peerId);
             if (newRelId == null || newRelId.trim().isEmpty() || originalIds.contains(newRelId)
@@ -469,14 +564,14 @@ public class sdxEcCreateFromSource_mxJPO {
                 savedAttributes.put(newRelId, attributes);
             }
             replacements.put(newRelId, new String[] {
-                    sourceFrom ? destinationId : from, sourceFrom ? to : destinationId, selected.type});
+                    sourceFrom ? destinationId : from, sourceFrom ? to : destinationId, relationshipType});
         }
 
         // A trigger may have reattached a selected target to the source.
-        MapList remaining = source.getRelatedObjects(context, selected.type, "*",
-                selected.busFields, selected.relFields, true, true, (short) 1, null, null, 0);
+        MapList remaining = source.getRelatedObjects(context, relationshipType, "*",
+                busFields, relFields, true, true, (short) 1, null, null, 0);
         for (Object link : remaining) {
-            if (selected.byTarget.containsKey(((Map<?, ?>) link).get(DomainObject.SELECT_ID))) {
+            if (byTarget.containsKey(((Map<?, ?>) link).get(DomainObject.SELECT_ID))) {
                 throw new IllegalStateException("Selected target still connected to source");
             }
         }
@@ -487,7 +582,7 @@ public class sdxEcCreateFromSource_mxJPO {
             int end = Math.min(start + BATCH_SIZE, connectionIds.length);
             String[] batch = Arrays.copyOfRange(connectionIds, start, end);
             HashSet<String> pending = new HashSet<>(Arrays.asList(batch));
-            MapList rows = DomainRelationship.getInfo(context, batch, selected.fields);
+            MapList rows = DomainRelationship.getInfo(context, batch, fields);
             for (Object item : rows) {
                 Map<?, ?> row = (Map<?, ?>) item;
                 String relId = (String) row.get("id");
@@ -506,68 +601,5 @@ public class sdxEcCreateFromSource_mxJPO {
             if (!pending.isEmpty()) throw new IllegalStateException("Missing connection: " + pending.iterator().next());
         }
         return replacements.size();
-    }
-
-    // Resolve the same user selection before creation and again before any disconnect.
-    private static final class Selection {
-        final String type;
-        final Map<String, String> byTarget = new LinkedHashMap<>();
-        final StringList busFields = new StringList();
-        final StringList relFields = new StringList();
-        final StringList fields = new StringList();
-
-        Selection(Context context, DomainObject source, Map<?, ?> programMap) throws Exception {
-            Object selection = programMap.get("targetObjectIds");
-            List<?> selectionValues;
-            if (selection instanceof String) {
-                String csv = ((String) selection).trim();
-                selectionValues = csv.isEmpty() ? java.util.Collections.emptyList() : Arrays.asList(csv.split(",", -1));
-            } else if (selection instanceof List<?>) {
-                selectionValues = (List<?>) selection;
-            } else {
-                throw new IllegalArgumentException("targetObjectIds must be a List or comma-separated string");
-            }
-
-            // UM5Tools can send the original count before the potentially long ID string.
-            if (programMap.containsKey("targetObjectCount")
-                    && !Integer.toString(selectionValues.size()).equals(String.valueOf(programMap.get("targetObjectCount")))) {
-                throw new IllegalArgumentException("Target object count mismatch");
-            }
-
-            Object requestedType = programMap.get("relationshipType");
-            if (selectionValues.isEmpty()) {
-                throw new IllegalArgumentException("Select at least one target object");
-            }
-            for (Object value : selectionValues) {
-                if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
-                    throw new IllegalArgumentException("Missing target object ID");
-                }
-                byTarget.put(((String) value).trim(), null);
-            }
-            if (!"sdxECBSheetItem".equals(requestedType) && !"sdxECBSheetBOM".equals(requestedType)) {
-                throw new IllegalArgumentException("Expected relationshipType sdxECBSheetItem or sdxECBSheetBOM");
-            }
-            type = (String) requestedType;
-            busFields.add(DomainObject.SELECT_ID);
-            relFields.add("id[connection]");
-            fields.add("id");
-            fields.add("type");
-            fields.add("from.id");
-            fields.add("to.id");
-            MapList links = source.getRelatedObjects(context, type, "*",
-                    busFields, relFields, true, true, (short) 1, null, null, 0);
-            for (Object link : links) {
-                Map<?, ?> row = (Map<?, ?>) link;
-                String target = (String) row.get(DomainObject.SELECT_ID);
-                if (!byTarget.containsKey(target)) continue;
-                String relId = (String) row.get("id[connection]");
-                if (relId == null || relId.trim().isEmpty() || byTarget.put(target, relId) != null) {
-                    throw new IllegalArgumentException("Missing or ambiguous connection for target: " + target);
-                }
-            }
-            if (byTarget.containsValue(null) || new HashSet<>(byTarget.values()).size() != byTarget.size()) {
-                throw new IllegalArgumentException("Expected one unique connection per selected target");
-            }
-        }
     }
 }

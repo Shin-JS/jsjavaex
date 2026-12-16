@@ -10,7 +10,7 @@
 
 ## 적용 방법
 
-`sdxEcCreateFromSource` 하나를 갱신한다. 외부 JPO 환경에서 컴파일 결과를 배포할 때는 같은 소스에서 생성되는 내부 클래스 파일도 포함한다. 위젯과 일반 생성 JPO `sdxEcrEcoCreateService`는 그대로 사용한다. 이전 버전의 별도 공통 JPO를 직접 호출하던 코드가 있으면 아래 예시처럼 프로그램명을 `sdxEcCreateFromSource`로 바꾼다.
+`sdxEcCreateFromSource` 하나를 갱신한다. 외부 JPO 환경에서는 이 소스에서 컴파일한 `sdxEcCreateFromSource_mxJPO.class` 한 개만 배포하면 된다. 위젯과 일반 생성 JPO `sdxEcrEcoCreateService`는 그대로 사용한다. 이전 버전의 별도 공통 JPO를 직접 호출하던 코드가 있으면 아래 예시처럼 프로그램명을 `sdxEcCreateFromSource`로 바꾼다.
 
 ## 다른 업무 JPO에서 단독 호출
 
