@@ -44,7 +44,7 @@ public class DomainRelationship {
     public static Map<String,String> connect(Context c, DomainObject object, String type,
                                              boolean isFrom, String[] peers) {
         assert peers.length == 1;
-        String current = object.getId(c);
+        String current = object.getInfo(c, DomainObject.SELECT_ID);
         String key = ("sdxECBSheetBOM".equals(type) ? "bomNew" : "new") + (++c.moves);
         c.events.add("connect " + key);
         if (c.moves == 2 && c.failSecond) throw new IllegalStateException("Simulated failure");

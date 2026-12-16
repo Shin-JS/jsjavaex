@@ -9,8 +9,9 @@ public class DomainObject {
     String id;
     public DomainObject() {}
     public DomainObject(String id) { this.id = id; }
-    public String getId(Context c) { return id; }
+    public String getId(Context c) { return "physical:" + id; }
     public String getInfo(Context c, String key) {
+        if (SELECT_ID.equals(key)) return id;
         if ("type".equals(key)) return "sdxECChangeAction";
         if ("policy".equals(key)) return "src".equals(id) ? c.policy : c.destinationPolicy;
         if ("description".equals(key)) return "original";

@@ -125,7 +125,7 @@ public class sdxEcrEcoCreateService_mxJPO {
 
             DomainObject object = new DomainObject();
             object.createObject(context, "sdxECChangeAction", temporaryName, null, policy, null);
-            String id = object.getId(context);
+            String id = object.getInfo(context, DomainObject.SELECT_ID);
             if (id == null || id.trim().isEmpty()) {
                 throw new IllegalStateException("Missing ID after creating " + changeKind);
             }

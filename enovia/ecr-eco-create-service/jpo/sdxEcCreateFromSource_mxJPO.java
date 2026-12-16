@@ -138,7 +138,7 @@ public class sdxEcCreateFromSource_mxJPO {
             fields.add("from.id");
             fields.add("to.id");
 
-            String sourceId = source.getId(context);
+            String sourceId = source.getInfo(context, DomainObject.SELECT_ID);
             Map<String, String[]> connections = new LinkedHashMap<>();
             String[] connectionIds = byTarget.values().toArray(new String[0]);
             for (int start = 0; start < connectionIds.length; start += BATCH_SIZE) {
@@ -298,7 +298,7 @@ public class sdxEcCreateFromSource_mxJPO {
             stage = "CREATE";
             DomainObject object = new DomainObject();
             object.createObject(context, "sdxECChangeAction", temporaryName, null, policy, null);
-            String id = object.getId(context);
+            String id = object.getInfo(context, DomainObject.SELECT_ID);
             if (id == null || id.trim().isEmpty()) {
                 throw new IllegalStateException("Missing ID after creating " + changeKind);
             }
@@ -452,7 +452,7 @@ public class sdxEcCreateFromSource_mxJPO {
                 throw new IllegalArgumentException("Expected an ECR, ECO or ECN");
             }
         }
-        sourceId = source.getId(context);
+        sourceId = source.getInfo(context, DomainObject.SELECT_ID);
 
         // Resolve the current links even when called independently of createFromSource.
         Object requestedType = input.get("relationshipType");
@@ -503,7 +503,7 @@ public class sdxEcCreateFromSource_mxJPO {
         fields.add("from.id");
         fields.add("to.id");
 
-        String destinationId = target.getId(context);
+        String destinationId = target.getInfo(context, DomainObject.SELECT_ID);
         if (sourceId.equals(destinationId) || byTarget.containsKey(destinationId)) {
             throw new IllegalArgumentException("Destination must differ from the source and selected peers");
         }
