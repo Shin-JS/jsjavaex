@@ -698,7 +698,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCAAutoClassService", [
         }
         var root = document.createElement("div");
         var style = document.createElement("style");
-        style.textContent = ".sdxECCAObjectSearchValue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .sdxECCAObjectSearchValue > .formTweakerContainer { flex: 1; min-width: 0; } .sdxECCAObjectSearchButton { cursor: pointer; min-width: 28px; height: 28px; border: 1px solid #b4b6ba; border-radius: 3px; background: white; } .sdxECCAObjectSearchError { width: 100%; color: #b32020; } .sdxECCAClassFields .flexLine .formLabel .mandIcon { font-size: 7px; font-family: DSFontIcon; color: rgb(234, 79, 55) !important; }";
+        style.textContent = ".sdxECCAObjectSearchValue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .sdxECCAObjectSearchValue > .formTweakerContainer { flex: 1; min-width: 0; } .sdxECCAObjectSearchButton, .sdxECCAObjectSearchClear { cursor: pointer; min-width: 28px; height: 28px; border: 1px solid #b4b6ba; border-radius: 3px; background: white; } .sdxECCAObjectSearchError { width: 100%; color: #b32020; } .sdxECCAClassFields .flexLine .formLabel .mandIcon { font-size: 7px; font-family: DSFontIcon; color: rgb(234, 79, 55) !important; }";
         root.appendChild(style);
         var status = document.createElement("div");
         status.setAttribute("role", "status");
@@ -1716,7 +1716,7 @@ define("DS/sdxECCAAutoClass/sdxECCAAttributeControl", ["require"], function (req
 });
 
 // C7. 모델 검색 UI와 선택 결과 반영
-/** sdxECModel: OOTB 자동완성/6W 선택 결과만 저장하고 검색어는 저장하지 않습니다. */
+/** sdxECModel: 6W 돋보기에서 선택한 모델만 저장합니다. */
 define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require) {
     "use strict";
     var MODEL_TYPE = "sdxMTopAssy";
@@ -1730,7 +1730,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
     function install(facet, session, config) {
         if (session.type !== "sdxECChangeAction" || config.enabled === false || config.enabled === "false") return function () {};
         var disposed = false, search = null, loading = false, observer = null, mounted = null, toolkit = null;
-        var inputRevision = 0, requestNumber = 0, chooserNumber = 0, detailNumber = 0, candidates = new Map(), synchronizing = false;
+        var chooserNumber = 0, detailNumber = 0;
         function closed() { return disposed || session.disposed || session.transitioning || session.status === "error"; }
         function read(field, key) {
             var value = field && typeof field.get === "function" ? field.get(key) : undefined;
@@ -1756,19 +1756,16 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             return true;
         }
         function fillRepresentativeFields(attributes) {
-            if (session.createPolicy !== "sdxECR") return false;
+            if (session.createPolicy !== "sdxECR") return;
             var model = facet.listview.propModel;
-            var applied = model.sdxECCAModelAutoValues || new Map(), redraw = false;
+            var applied = model.sdxECCAModelAutoValues || new Map();
             Object.keys(REPRESENTATIVE_FIELDS).forEach(function (source) {
                 var name = REPRESENTATIVE_FIELDS[source], value = attributes[source];
                 if (Array.isArray(value) && value.length === 1) value = value[0];
                 if (typeof value !== "string" || !write(value, name)) return;
                 applied.set(name, value);
-                var field = fieldModel(name);
-                redraw = redraw || !!read(field, "readOnly") || read(field, "isReadOnly") === true;
             });
             model.sdxECCAModelAutoValues = applied;
-            return redraw;
         }
         function forget() {
             detailNumber++; session.modelSearchLoading = false;
@@ -1783,30 +1780,27 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
                 applied.clear();
             }
         }
-        function syncNode(record) {
-            if (!mounted || !mounted.auto) return;
-            synchronizing = true;
-            try {
-                var node;
-                if (record) {
-                    node = new toolkit.Node({label: record.partNumber || record.title || record.name, value: record.id,
-                        name: record.name, searchText: (record.title || "") + " " + record.name, grid: {name: record.name}});
-                    candidates.set(node, {record: record, revision: inputRevision});
-                }
-                mounted.auto.selectedItems = node;
-            } finally { synchronizing = false; }
+        function clearSelection() {
+            if (closed() || !mounted || !editableModel(fieldModel())) return;
+            chooserNumber++;
+            forget();
+            message("");
+            facet.listview.refresh();
+        }
+        function editableModel(field) {
+            return field && !read(field, "readOnly") && !read(field, "isReadOnly") && read(field, "visible") !== false;
         }
         function accept(record) {
             if (closed()) return;
             var current = fieldModel();
-            if (!current || read(current, "readOnly") || read(current, "visible") === false) return;
+            if (!editableModel(current)) return;
             if (!record || record.type !== MODEL_TYPE) return;
-            requestNumber++; chooserNumber++;
+            chooserNumber++;
             forget();
-            var number = detailNumber, revision = inputRevision, context = session.context;
-            function stale() { return closed() || number !== detailNumber || revision !== inputRevision || context !== session.context; }
+            var number = detailNumber, context = session.context;
+            function stale() { return closed() || number !== detailNumber || context !== session.context; }
             session.modelSearchLoading = true;
-            syncNode(record); message("모델 속성을 조회하고 있습니다.");
+            message("모델 속성을 조회하고 있습니다.");
             Promise.resolve().then(function () {
                 if (stale()) return null;
                 return toolkit.Service.readAttributes({id: record.id, tenant: session.tenant,
@@ -1814,7 +1808,7 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
             }).then(function (details) {
                 if (stale() || !details) return;
                 current = fieldModel();
-                if (!current || read(current, "readOnly") || read(current, "visible") === false) {
+                if (!editableModel(current)) {
                     forget(); return;
                 }
                 var partNumber = details.partNumber;
@@ -1822,70 +1816,32 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
                 record = Object.assign({}, record, {name: details.name, attributes: details.attributes, partNumber: partNumber});
                 session.modelSearchSelection = {id: record.id, type: MODEL_TYPE, value: partNumber, context: context, record: record};
                 session.modelSearchLoading = false;
-                var redraw = fillRepresentativeFields(record.attributes);
+                fillRepresentativeFields(record.attributes);
                 write(partNumber);
-                if (redraw) facet.listview.refresh();
-                syncNode(record); message("");
+                facet.listview.refresh();
+                message("");
             }).catch(function (error) {
                 if (stale()) return;
-                forget(); syncNode(null); message(error.message || "모델 속성을 조회하지 못했습니다.");
+                forget(); facet.listview.refresh(); message(error.message || "모델 속성을 조회하지 못했습니다.");
             });
         }
-        function onSelection() {
-            if (closed() || synchronizing || !mounted || !mounted.auto) return;
-            var node = mounted.auto.selectedItems;
-            if (Array.isArray(node)) node = node.length === 1 ? node[0] : null;
-            if (!node) { inputRevision++; requestNumber++; chooserNumber++; candidates.clear(); forget(); return; }
-            var proof = candidates.get(node);
-            if (!proof || proof.revision !== inputRevision) { forget(); syncNode(null); return; }
-            accept(proof.record);
-        }
-        // Capture runs before the native LineEditor input listener. Clearing selection can reset
-        // its DOM value, so restore the user's query before the OOTB listener consumes the event.
-        function onInput(event) {
-            if (closed() || synchronizing || !event.target || typeof event.target.value !== "string") return;
-            var query = event.target.value;
-            inputRevision++; requestNumber++; chooserNumber++; candidates.clear();
-            forget(); syncNode(null);
-            event.target.value = query;
-            message("");
-        }
-        function stopEnter(event) { if (event.keyCode === 13 || event.key === "Enter") event.stopPropagation(); }
-        function query(text) {
-            var tree = new toolkit.Tree(), revision = inputRevision, number = ++requestNumber;
-            if (closed() || typeof text !== "string" || text.trim().length < 3) return Promise.resolve(tree);
-            return toolkit.Service.search({query: text, tenant: session.tenant, securityContext: session.context,
-                isCancelled: function () { return closed() || revision !== inputRevision || number !== requestNumber; }
-            }).then(function (records) {
-                if (closed() || revision !== inputRevision || number !== requestNumber) return tree;
-                records.forEach(function (record) {
-                    var node = new toolkit.Node({label: record.title || record.name, value: record.id,
-                        name: record.name, searchText: (record.title || "") + " " + record.name, grid: {name: record.name}});
-                    candidates.set(node, {record: record, revision: revision}); tree.addRoot(node);
-                });
-                message(""); return tree;
-            }).catch(function (error) {
-                if (!closed() && revision === inputRevision && number === requestNumber) message(error.message || "모델 검색에 실패했습니다.");
-                return tree;
-            });
-        }
-        function chooserResult(objects, revision, number) {
-            if (closed() || revision !== inputRevision || number !== chooserNumber || !objects || !objects.length) return;
+        function chooserResult(objects, number) {
+            if (closed() || number !== chooserNumber || !objects || !objects.length) return;
             if (objects.length !== 1) { message("객체를 하나만 선택해 주세요."); return; }
             var record = toolkit.Service.normalize(objects[0]);
             if (!record) { message("검색 결과의 객체 ID·이름·타입을 확인해 주세요."); return; }
             accept(record);
         }
         function launch() {
-            if (closed() || loading || !toolkit) return;
+            if (closed() || loading || !toolkit || !editableModel(fieldModel())) return;
             message("");
-            var revision = inputRevision, number = ++chooserNumber;
+            var number = ++chooserNumber;
             function open() {
-                if (closed() || revision !== inputRevision || number !== chooserNumber) return;
+                if (closed() || number !== chooserNumber) return;
                 try {
                     search.launchSearch({title: "모델 선택", allowedTypes: MODEL_TYPE,
                         criteria: "", multiSel: false, defaultMode: false, default_with_precond: true,
-                        in_apps_callback: function (objects) { chooserResult(objects, revision, number); }});
+                        in_apps_callback: function (objects) { chooserResult(objects, number); }});
                 } catch (error) { message("객체 검색을 열지 못했습니다: " + error.message); }
             }
             if (search) { open(); return; }
@@ -1902,19 +1858,11 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         }
         function unmount() {
             if (!mounted) return;
-            inputRevision++; requestNumber++; chooserNumber++; detailNumber++; session.modelSearchLoading = false; candidates.clear();
+            chooserNumber++; detailNumber++; session.modelSearchLoading = false;
             mounted.button.removeEventListener("click", launch);
-            if (mounted.auto) {
-                var content = mounted.auto.getContent();
-                content.removeEventListener("input", onInput, true);
-                content.removeEventListener("keydown", stopEnter);
-                content.removeEventListener("keyup", stopEnter);
-                mounted.auto.removeEventListener("change", onSelection);
-                mounted.auto.destroy();
-            }
-            mounted.originals.forEach(function (entry) { entry.node.style.display = entry.display; });
-            mounted.inputs.forEach(function (entry) { entry.node.readOnly = entry.readOnly; });
-            [mounted.host, mounted.button, mounted.error].forEach(function (node) { if (node.parentNode) node.parentNode.removeChild(node); });
+            mounted.clear.removeEventListener("click", clearSelection);
+            mounted.inputs.forEach(function (previous, node) { node.readOnly = previous; });
+            [mounted.clear, mounted.button, mounted.error].forEach(function (node) { if (node.parentNode) node.parentNode.removeChild(node); });
             mounted.target.classList.remove("sdxECCAObjectSearchValue"); mounted = null;
         }
         function targetElement(current) {
@@ -1936,46 +1884,35 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         function mount() {
             if (closed()) return;
             var current = fieldModel();
-            var target = current && !read(current, "readOnly") && read(current, "visible") !== false ? targetElement(current) : null;
-            if (mounted && (mounted.target !== target || mounted.host.parentNode !== target)) unmount();
+            var target = editableModel(current) ? targetElement(current) : null;
+            if (mounted && (mounted.target !== target || mounted.button.parentNode !== target ||
+                    mounted.clear.parentNode !== target)) unmount();
             if (!target) return;
             if (!mounted) {
-                var host = document.createElement("div"), button = document.createElement("button"), error = document.createElement("span");
-                host.className = "sdxECCAObjectSearchAutoComplete"; host.style.flex = "1"; host.style.minWidth = "0";
+                var clear = document.createElement("button"), button = document.createElement("button"), error = document.createElement("span");
+                clear.type = "button"; clear.className = "sdxECCAObjectSearchClear";
+                clear.textContent = "×"; clear.title = "대표 적용모델 선택 해제";
+                clear.setAttribute("aria-label", clear.title);
+                clear.addEventListener("click", clearSelection);
                 button.type = "button"; button.className = "sdxECCAObjectSearchButton"; button.title = "모델 검색";
                 button.setAttribute("aria-label", "모델 검색"); button.disabled = true;
                 var icon = document.createElement("span"); icon.className = "fonticon fonticon-search"; icon.setAttribute("aria-hidden", "true"); button.appendChild(icon);
                 error.className = "sdxECCAObjectSearchError"; error.setAttribute("role", "alert");
-                var originals = Array.from(target.children).map(function (node) { return {node: node, display: node.style.display}; });
-                var inputs = Array.from(target.querySelectorAll("input, textarea")).map(function (node) { var entry = {node: node, readOnly: node.readOnly}; node.readOnly = true; return entry; });
-                mounted = {target: target, host: host, button: button, error: error, originals: originals, inputs: inputs, auto: null};
+                mounted = {target: target, clear: clear, button: button, error: error, inputs: new Map()};
                 target.classList.add("sdxECCAObjectSearchValue"); button.addEventListener("click", launch);
-                target.appendChild(host); target.appendChild(button); target.appendChild(error);
+                target.appendChild(button); target.appendChild(clear); target.appendChild(error);
             }
-            // OOTB가 같은 formValue 아래 tweaker를 다시 그려도 원래 편집기는 노출하지 않습니다.
-            Array.from(target.children).forEach(function (node) {
-                if (node === mounted.host || node === mounted.button || node === mounted.error) return;
-                if (!mounted.originals.some(function (entry) { return entry.node === node; })) {
-                    mounted.originals.push({node: node, display: node.style.display});
-                }
-                if (mounted.auto) node.style.display = "none";
+            // OOTB가 같은 행의 입력기를 다시 그릴 때도 직접 입력을 막습니다.
+            Array.from(target.querySelectorAll("input, textarea")).forEach(function (node) {
+                if (!mounted.inputs.has(node)) mounted.inputs.set(node, node.readOnly);
+                node.readOnly = true;
             });
-            if (!toolkit || mounted.auto) return;
-            var auto = new toolkit.AutoComplete({multiSearchMode: false, allowFreeInputFlag: false,
-                allowResetToUndefinedByUIFlag: true, keepSearchResultsFlag: false,
-                minLengthBeforeSearch: 3, typeDelayBeforeSearch: 300,
-                placeholder: "모델 검색", elementsTree: query,
-                defaultFilterOptions: {property: "searchText", type: "contains"}});
-            mounted.auto = auto; auto.inject(mounted.host);
-            auto.addEventListener("change", onSelection);
-            auto.getContent().addEventListener("input", onInput, true);
-            auto.getContent().addEventListener("keydown", stopEnter);
-            auto.getContent().addEventListener("keyup", stopEnter);
-            mounted.originals.forEach(function (entry) { entry.node.style.display = "none"; });
+            mounted.clear.disabled = !toolkit;
+            if (!toolkit || !mounted.button.disabled) return;
             mounted.button.disabled = false;
             var chosen = session.modelSearchSelection;
-            if (chosen && chosen.context === session.context) { write(chosen.value); syncNode(chosen.record); }
-            else forget();
+            if (chosen && chosen.context === session.context) write(chosen.value);
+            else if (write("")) facet.listview.refresh();
         }
         function report(error) {
             if (closed()) return;
@@ -1988,11 +1925,10 @@ define("DS/sdxECCAAutoClass/sdxECCAObjectSearch", ["require"], function (require
         }
         try {
             mount();
-            require(["DS/WUXAutoComplete/AutoComplete", "DS/TreeModel/TreeDocument", "DS/TreeModel/TreeNodeModel",
-                "DS/EditPropWidget/models/EditPropAttributeModel", "DS/sdxECCAAutoClass/sdxECCAModelSearchService"],
-                function (AutoComplete, Tree, Node, AttributeModel, Service) {
+            require(["DS/EditPropWidget/models/EditPropAttributeModel", "DS/sdxECCAAutoClass/sdxECCAModelSearchService"],
+                function (AttributeModel, Service) {
                     if (closed()) return;
-                    toolkit = {AutoComplete: AutoComplete, Tree: Tree, Node: Node, AttributeModel: AttributeModel, Service: Service};
+                    toolkit = {AttributeModel: AttributeModel, Service: Service};
                     try { mount(); } catch (error) { report(error); }
                 }, report);
         } catch (error) { report(error); }

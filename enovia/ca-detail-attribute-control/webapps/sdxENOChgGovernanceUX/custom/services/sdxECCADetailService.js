@@ -630,8 +630,13 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             var button = target.ownerDocument.createElement("button");
             var icon = target.ownerDocument.createElement("span");
             var inputs = new Map(), originalDisplay = target.style.display;
-            var chooser, observer, auto, host, native, nativeDisplay, request = 0, queryRevision = 0;
-            var candidates = new Map(), synchronizing = false;
+            var chooser, observer, request = 0;
+            var applied = new Map(), clear = target.ownerDocument.createElement("button");
+            clear.type = "button";
+            clear.className = "sdxEccaDetailModelClear";
+            clear.title = "대표 적용모델 선택 해제";
+            clear.textContent = "×";
+            clear.setAttribute("aria-label", clear.title);
             button.type = "button";
             button.className = "sdxEccaDetailModelSearch";
             button.title = "대표모델 검색";
@@ -641,10 +646,10 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             button.appendChild(icon);
             target.style.display = "flex";
             target.appendChild(button);
+            target.appendChild(clear);
 
             function lockInputs() {
                 Array.prototype.forEach.call(target.querySelectorAll("input, textarea"), function (input) {
-                    if (host && host.contains(input)) return;
                     if (!inputs.has(input)) inputs.set(input, input.readOnly);
                     input.readOnly = true;
                 });
@@ -683,10 +688,13 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                             (field.get("name") === name || field.get("name") === name + "CCMAttr");
                     });
                     // readOnly keeps manual editing off. The chooser supplies the derived value.
-                    if (field && !field.get("disable")) updateModelField(field, nextValue);
+                    if (field && !field.get("disable")) {
+                        if (field.get("valueDB") !== nextValue) applied.set(field.getIdentifier(), nextValue);
+                        updateModelField(field, nextValue);
+                    }
                 });
             }
-            function accept(selected, service, onSelected) {
+            function accept(selected, service) {
                 if (!selected || selected.type !== MODEL_TYPE) return;
                 var number = ++request;
                 function expired() { return stale(number); }
@@ -698,7 +706,6 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                     fillRepresentativeFields(details.attributes);
                     updateModelField(model.get(line._idAttr), partNumber);
                     ui._ManageValidButton();
-                    if (onSelected && !expired()) onSelected(selected, partNumber);
                 }).catch(function (error) { fail(error, number); });
             }
             var servicePromise;
@@ -709,7 +716,6 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 });
                 return servicePromise;
             }
-            var showSelection;
             function open() {
                 if (!current()) return;
                 var number = ++request;
@@ -724,97 +730,28 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                         criteria: "", multiSel: false, defaultMode: false, default_with_precond: true,
                         in_apps_callback: function (objects) {
                             if (!stale(number) && objects && objects.length === 1) {
-                                accept(service.normalize(objects[0]), service, showSelection);
+                                accept(service.normalize(objects[0]), service);
                             }
                         }});
                 }).catch(function (error) { fail(error, number); });
             }
-            function onInput(event) {
-                if (!current() || synchronizing || typeof event.target.value !== "string") return;
-                var text = event.target.value;
+            function clearSelection() {
+                if (!current()) return;
                 request++;
-                queryRevision++;
-                candidates.clear();
-                synchronizing = true;
-                try { auto.selectedItems = undefined; }
-                finally { synchronizing = false; }
-                event.target.value = text;
-            }
-            function stopEnter(event) {
-                if (event.key === "Enter" || event.keyCode === 13) event.stopPropagation();
-            }
-            function installAutocomplete() {
-                require(["DS/WUXAutoComplete/AutoComplete", "DS/TreeModel/TreeDocument", "DS/TreeModel/TreeNodeModel"],
-                    function (AutoComplete, Tree, Node) {
-                        if (!current()) return;
-                        function nodeFor(record, label) {
-                            return new Node({label: label, value: record.id, name: record.name,
-                                searchText: label + " " + record.name, grid: {name: record.name}});
-                        }
-                        function query(text) {
-                            var tree = new Tree(), revision = ++queryRevision;
-                            candidates.clear();
-                            function expired() { return revision !== queryRevision || !current(); }
-                            if (expired() || typeof text !== "string" || text.trim().length < 3) return Promise.resolve(tree);
-                            return modelService().then(function (service) {
-                                if (expired()) return null;
-                                return service.search({query: text, tenant: tenant, securityContext: context, isCancelled: expired});
-                            }).then(function (records) {
-                                if (expired() || !records) return tree;
-                                records.forEach(function (record) {
-                                    if (record.type !== MODEL_TYPE) return;
-                                    var node = nodeFor(record, record.title || record.name);
-                                    candidates.set(node, record);
-                                    tree.addRoot(node);
-                                });
-                                return tree;
-                            }).catch(function (error) {
-                                if (!expired()) controller._setError(error.message || "대표모델 검색에 실패했습니다.", "error");
-                                return tree;
-                            });
-                        }
-
-                        host = target.ownerDocument.createElement("div");
-                        host.style.flex = "1";
-                        host.style.minWidth = "0";
-                        target.insertBefore(host, button);
-                        auto = new AutoComplete({multiSearchMode: false, allowFreeInputFlag: false,
-                            allowResetToUndefinedByUIFlag: true, keepSearchResultsFlag: false,
-                            minLengthBeforeSearch: 3, typeDelayBeforeSearch: 300,
-                            placeholder: value(model.get(line._idAttr).get("value")) || "대표모델 검색",
-                            elementsTree: query, defaultFilterOptions: {property: "searchText", type: "contains"}});
-                        auto.inject(host);
-                        native = target.querySelector(".formTweakerContainer");
-                        if (native) { nativeDisplay = native.style.display; native.style.display = "none"; }
-                        showSelection = function (record, name) {
-                            synchronizing = true;
-                            try { auto.selectedItems = nodeFor(record, name); }
-                            finally { synchronizing = false; }
-                        };
-                        auto.addEventListener("change", function () {
-                            if (!current() || synchronizing) return;
-                            var node = auto.selectedItems;
-                            if (Array.isArray(node)) node = node.length === 1 ? node[0] : null;
-                            var record = candidates.get(node);
-                            if (!record) return;
-                            var number = ++request;
-                            modelService().then(function (service) {
-                                if (!stale(number)) accept(record, service, showSelection);
-                            }).catch(function (error) { fail(error, number); });
-                        });
-                        var content = auto.getContent();
-                        content.addEventListener("input", onInput, true);
-                        content.addEventListener("keydown", stopEnter, true);
-                        content.addEventListener("keyup", stopEnter, true);
-                    }, function () {
-                        if (current()) controller._setError("대표모델 자동완성을 불러오지 못했습니다.", "error");
-                    });
+                // 이번 편집에서 자동으로 채운 뒤 사용자가 바꾸지 않은 값만 해제합니다.
+                applied.forEach(function (value, key) {
+                    var field = model.get(key);
+                    if (field && field.get("visible") && !field.get("disable") &&
+                            field.get("valueDB") === value && field.get("value") === value) updateModelField(field, "");
+                });
+                applied.clear();
+                updateModelField(model.get(line._idAttr), "");
+                ui._ManageValidButton();
             }
             state = this._sdxModelSearch = {target: target, model: model, context: context, dispose: function () {
                 if (observer) observer.disconnect();
-                if (auto) auto.destroy();
-                if (host && host.parentNode === target) target.removeChild(host);
-                if (native) native.style.display = nativeDisplay;
+                clear.removeEventListener("click", clearSelection);
+                if (clear.parentNode === target) target.removeChild(clear);
                 button.removeEventListener("click", open);
                 if (button.parentNode === target) target.removeChild(button);
                 inputs.forEach(function (previous, input) { input.readOnly = previous; });
@@ -827,7 +764,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 observer.observe(target, {childList: true, subtree: true});
             }
             button.addEventListener("click", open);
-            installAutocomplete();
+            clear.addEventListener("click", clearSelection);
         },
 
         _validateSelectionMandatory: function () {

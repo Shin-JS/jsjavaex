@@ -52,23 +52,7 @@ const Parent=factory('facets/Properties/EditPropController',{
  },
  'i18n!DS/EditPropWidget/assets/nls/langEditProp':nls
 });
-const modelLookups=[], modelChoosers=[], autocompletes=[];
-class SearchTree {
- constructor(){this.roots=[];}
- addRoot(node){this.roots.push(node);}
-}
-class SearchNode {
- constructor(options){this.options=options;}
-}
-class AutoComplete {
- constructor(options){this.options=options;this.content=element('input');this.events=new Map();autocompletes.push(this);}
- inject(host){host.appendChild(this.content);}
- getContent(){return this.content;}
- addEventListener(name,callback){this.events.set(name,callback);}
- get selectedItems(){return this.selected;}
- set selectedItems(node){this.selected=node;this.content.value=node?.options.label||'';this.events.get('change')?.();}
- destroy(){this.destroyed=true;}
-}
+const modelLookups=[], modelChoosers=[];
 const SearchUtil={
  initialize(){this.socket={};},
  launchSearch(options){modelChoosers.push(options);},
@@ -76,7 +60,6 @@ const SearchUtil={
 };
 const modelService={
  normalize:object=>object,
- search:scope=>Promise.resolve([{id:'AUTO-ID',type:'sdxMTopAssy',name:scope.query,title:'자동완성 후보'}]),
  readAttributes:scope=>new Promise(resolve=>modelLookups.push({scope,resolve}))
 };
 let changeActionInfo = () => Promise.resolve({data:[{type:'sdxECChangeAction',current:'ECR_CREATE',policy:'sdxECR'}]});
@@ -104,7 +87,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../webapps/sdxENOChgGove
   if(ids[0].endsWith('/ENOXSearchUIController'))done();
   else if(ids[0].endsWith('/ObjectOpenSearchUtil'))done(SearchUtil);
   else if(ids[0].endsWith('/sdxECCAModelSearchService'))done(modelService);
-  else if(ids[0].endsWith('/AutoComplete'))done(AutoComplete,SearchTree,SearchNode);
+  else if(ids[0].endsWith('/AutoComplete'))assert.fail('unexpected autocomplete');
   else if(ids[0].endsWith('/ChgDataService'))done({getChangeActionInfo:changeActionInfo});
   else if(ids[0].endsWith('/EditPropAjaxRequests'))done({getListOfAttributes:readIndividualAttributes});
   else if(ids[0].endsWith('/sdxECCADataService'))done({});
@@ -474,33 +457,25 @@ async function flush(){await new Promise(setImmediate);}
  const savedModelValues = Object.fromEntries(representativeSave.requests.flatMap(request =>
   request.body.map(operation => [operation.path,operation.value])));
  assert.deepEqual(savedModelValues,{...representativeFields,sdxECModel:'SELECTED'});
- const auto=autocompletes[0], autoInput=auto.getContent();
- assert.equal(auto.options.allowFreeInputFlag,false);
- assert.equal((await auto.options.elementsTree('ab')).roots.length,0);
- autoInput.value='MODEL';autoInput.fire('input',{target:autoInput});
- assert.equal(autoInput.value,'MODEL','자동완성 검색어는 타이핑 중에 유지');
- assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SELECTED');
- auto.selectedItems=new SearchNode({label:'free form'});
- assert.equal(modelLookups.length,1,'검색에서 확정하지 않은 값은 무시');
- const candidates=await auto.options.elementsTree('MODEL');
- auto.selectedItems=candidates.roots[0];await flush();
- assert.equal(modelLookups[1].scope.id,'AUTO-ID');
- modelLookups[1].resolve({name:'BUS-AUTOCOMPLETE',partNumber:'AUTOCOMPLETE',attributes:{
+ const clear=target.children.find(child=>child.className==='sdxEccaDetailModelClear');
+ clear.click();
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'');
+ assert.equal(find(searchController,'sdxECModelStep').get('valueDB'),'');
+ button.click();await flush();modelChoosers.at(-1).in_apps_callback([{type:'sdxMTopAssy',id:'SECOND'}]);
+ modelLookups[1].resolve({name:'BUS-SECOND',partNumber:'SECOND',attributes:{
   'sdxMbomReferenceExt.sdxMPartPlantOrigin':'REVISED',
   'sdxMbomReferenceExt.sdxMTempPartNo':'NEW_PRODUCT'
  }});await flush();
- assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SECOND');
  assert.equal(find(searchController,'sdxECModelStep').get('valueDB'),'REVISED');
  assert.equal(find(searchController,'sdxECModelProduct').get('valueDB'),'NEW_PRODUCT');
- assert.equal(find(searchController,'sdxECModelCategoryCCMAttr').get('valueDB'),'CATEGORY');
- assert.equal(auto.selectedItems.options.label,'AUTOCOMPLETE');
- button.click();await flush();modelChoosers[1].in_apps_callback([{type:'sdxMTopAssy',id:'LATE'}]);
+ assert.equal(find(searchController,'sdxECModelCategoryCCMAttr').get('valueDB'),'');
+ button.click();await flush();modelChoosers.at(-1).in_apps_callback([{type:'sdxMTopAssy',id:'LATE'}]);
  searchController.editPropertiesUI._sharedOptions.editMode=false;
  searchController.editPropertiesUI._switchEditionMode();
  modelLookups[2].resolve({name:'BUS-LATE',partNumber:'LATE'});await flush();
- assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SECOND');
  assert.equal(target.children.length,1);assert.equal(target.children[0].readOnly,false);
- assert.equal(auto.destroyed,true);
  searchController.editPropertiesUI._switchEditionMode();
  assert.ok(target.children.some(child=>child.className==='sdxEccaDetailModelSearch'));
  const rebuilt = searchController.editPropertiesUI.updateFormSection({},searchController.model);
@@ -514,7 +489,7 @@ async function flush(){await new Promise(setImmediate);}
   'sdxMbomReferenceExt.sdxMPartPlantOrigin':'UNRELATED'
  }});await flush();
  assert.match(searchController.notifs.at(-1), /V_PartNumber/);
- assert.equal(find(searchController,'sdxECModel').get('valueDB'),'AUTOCOMPLETE');
+ assert.equal(find(searchController,'sdxECModel').get('valueDB'),'SECOND');
  assert.equal(find(searchController,'sdxECModelStep').get('valueDB'),'REVISED');
  const classified=controller();
  searchRow.results[0].data.push({name:'sdxECModelCCMAttr',nls:'대표모델',path:'sdxECModelCCMAttr',

@@ -18,8 +18,6 @@ class Element {
  querySelectorAll(){const values=[];function walk(n){for(const c of n.children){if(c.tagName==='INPUT'||c.tagName==='TEXTAREA')values.push(c);walk(c);}}walk(this);return values;}
  click(){if(!this.disabled)this.fire('click');}
 }
-class Node {constructor(options){this.options=options;}}
-class Tree {constructor(){this.roots=[];}addRoot(node){this.roots.push(node);}}
 class Model {
  constructor(m){Object.assign(this,m);}
  get(k){return this[k];}set(k,v){this[k]=v;}
@@ -44,23 +42,14 @@ function fixture(mode={}) {
   Object.values(representative).forEach(field => { field.readOnly=true; });
   representative.sdxECModelProjectCode.visible=false;
  }
- const autos=[],requests=[],pending=[],searches=[],details=[];let destroyed=0,changes=0,bundle=false;
- class Auto {
-  constructor(options){this.options=options;this.content=new Element();this.input=new Element('input');this.content.appendChild(this.input);this.events=new Map();autos.push(this);}
-  inject(host){host.appendChild(this.content);return this;}
-  getContent(){return this.content;}
-  addEventListener(n,fn){this.events.set(n,fn);}removeEventListener(n){this.events.delete(n);}
-  get selectedItems(){return this.selected;}set selectedItems(n){this.selected=n;this.input.value=n?n.options.label:'';this.events.get('change')?.();}
-  type(text){this.input.value=text;this.content.fire('input',{target:this.input});this.lastQuery=this.input.value;}
-  destroy(){this.destroyed=true;if(this.content.parentNode)this.content.parentNode.removeChild(this.content);}
- }
+ const requests=[],searches=[],details=[];let destroyed=0,changes=0,bundle=false;
  const service={normalize:normalizer,readAttributes(scope){
    const result={success:true,id:scope.id,name:scope.id==='CHOOSER-ID'?'CHOOSER':scope.id.replace(/^ID-/,''),type:'sdxMTopAssy',
     attributes:{sdxModelCode:'CODE',Description:'한글',...representativeValues}};
    result.partNumber = mode.noPartNumber ? '' : 'PART-'+result.name;
    if(!mode.deferDetails)return Promise.resolve(result);
    return new Promise((resolve,reject)=>details.push({scope,result,resolve,reject}));
- },search(scope){return new Promise((resolve,reject)=>pending.push({scope,resolve,reject}));}};
+ }};
  const util={initialize(){this.socket={};},launchSearch(opts){searches.push(opts);},destroy(){destroyed++;}};
  const target=new Element(),nativeBox=new Element(),nativeInput=new Element('input');nativeBox.style.display='flex';nativeBox.appendChild(nativeInput);target.appendChild(nativeBox);
  const line={_idAttr:current.getIdentifier(),elements:{flexLine:new Element()}};line.elements.flexLine.formValue=target;
@@ -77,9 +66,9 @@ function fixture(mode={}) {
  vm.runInNewContext(source,{console:{error(){}},Map,Promise,document:{createElement:tag=>new Element(tag)},MutationObserver:class{constructor(fn){observer=fn;}observe(){}disconnect(){observer=null;}},
   define(id,deps,factory){api=factory((ids,done,fail)=>{
    requests.push(Array.from(ids));
-   if(ids[0]==='DS/WUXAutoComplete/AutoComplete'){
-    if(mode.failCore){fail(new Error('missing WUX'));return;}
-    done(Auto,Tree,Node,Model,service);return;
+   if(ids[0]==='DS/EditPropWidget/models/EditPropAttributeModel'){
+    if(mode.failCore){fail(new Error('missing model service'));return;}
+    done(Model,service);return;
    }
    if(ids[0]==='DS/ENOXSearchUIController/ENOXSearchUIController'){
     if(mode.failBundle){fail(new Error('bundle unavailable'));return;}
@@ -90,20 +79,17 @@ function fixture(mode={}) {
   });}
  });
  const cleanup=api.install(facet,session,{enabled:mode.enabled,allowedTypes:'IGNORED'});
- return {session,facet,line,autos,pending,searches,details,requests,target,nativeBox,nativeInput,representative,displayed,mode,cleanup,observe:()=>observer?.(),current:()=>current,destroyed:()=>destroyed,changes:()=>changes};
+ return {session,facet,line,searches,details,requests,target,nativeBox,nativeInput,representative,displayed,mode,cleanup,observe:()=>observer?.(),current:()=>current,destroyed:()=>destroyed,changes:()=>changes};
 }
 const record=(name='MODEL-1')=>({id:'ID-'+name,name,title:'Title '+name,type:'sdxMTopAssy'});
 const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 (async()=>{
- const f=fixture(),auto=f.autos[0];
- assert.equal(auto.options.allowFreeInputFlag,false);assert.equal(auto.options.multiSearchMode,false);assert.equal(auto.options.minLengthBeforeSearch,3);
- assert.equal(auto.options.typeDelayBeforeSearch,300);assert.equal(f.current().mandatory,false);
- assert.equal(f.current().valueDB,'');assert.equal(f.nativeInput.readOnly,true);assert.equal(f.nativeBox.style.display,'none');
- assert.equal((await auto.options.elementsTree('ab')).roots.length,0);assert.equal(f.pending.length,0);
- auto.type('MOD');const p=auto.options.elementsTree('MOD');
- assert.equal(f.current().valueDB,'');assert.equal(auto.lastQuery,'MOD');
- assert.equal(f.pending[0].scope.securityContext,f.session.context);assert.equal(f.pending[0].scope.tenant,'OnPremise');
- f.pending[0].resolve([record()]);const tree=await p;auto.selectedItems=tree.roots[0];await settle();
+ const clear=f=>f.target.children.find(n=>n.className==='sdxECCAObjectSearchClear').click();
+ const f=fixture(),button=f.target.children.find(n=>n.className==='sdxECCAObjectSearchButton');
+ assert.equal(f.current().mandatory,false);
+ assert.equal(f.current().valueDB,'');assert.equal(f.nativeInput.readOnly,true);assert.equal(f.nativeBox.style.display,'flex');
+ assert.equal(f.requests.flat().some(id=>id.includes('AutoComplete')),false);
+ button.click();f.searches.at(-1).in_apps_callback([record()]);await settle();
  assert.equal(f.current().valueDB,'PART-MODEL-1');assert.equal(f.session.modelSearchSelection.id,'ID-MODEL-1');
  assert.equal(f.current().isModified,true);assert.equal(f.current().isUIModified,true);
  for(const [name,value] of Object.entries(representativeTargets)){
@@ -112,38 +98,28 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  }
  f.representative.sdxECModelStep.valueDB='Manual';
  f.representative.sdxECModelStep.value='Manual';
- auto.type('edited');assert.equal(f.current().valueDB,'');assert.equal(f.session.modelSearchSelection,null);assert.equal(auto.selectedItems,undefined);assert.equal(auto.lastQuery,'edited');
+ clear(f);assert.equal(f.current().valueDB,'');assert.equal(f.session.modelSearchSelection,null);
  assert.equal(f.representative.sdxECModelStep.valueDB,'Manual');assert.equal(f.representative.sdxECModelCategory.valueDB,'');
- // Unregistered/free-input nodes cannot become saved values.
- auto.selectedItems=new Node({label:'manual',value:'manual'});assert.equal(f.current().valueDB,'');
- // Out-of-order suggestions are discarded and cannot select an old object.
- auto.type('old');const old=auto.options.elementsTree('old');auto.type('new');const fresh=auto.options.elementsTree('new');
- f.pending[2].resolve([record('NEW')]);const latest=await fresh;f.pending[1].resolve([record('OLD')]);assert.equal((await old).roots.length,0);
- auto.selectedItems=latest.roots[0];await settle();assert.equal(f.current().valueDB,'PART-NEW');
- const button=f.target.children.find(n=>n.className==='sdxECCAObjectSearchButton');button.click();
- assert.equal(f.searches[0].allowedTypes,'sdxMTopAssy');assert.equal(f.searches[0].multiSel,false);
- f.searches[0].in_apps_callback([]);assert.equal(f.current().valueDB,'PART-NEW');
- f.searches[0].in_apps_callback([record('A'),record('B')]);assert.equal(f.current().valueDB,'PART-NEW');
- f.searches[0].in_apps_callback([{...record(),type:'OtherType'}]);assert.equal(f.current().valueDB,'PART-NEW');
- f.searches[0].in_apps_callback([{id:'id-only'}]);assert.equal(f.current().valueDB,'PART-NEW');
- f.searches[0].in_apps_callback([{'ds6w:identifier':'CHOOSER','ds6w:label':'Chooser title',id:'CHOOSER-ID','ds6w:type':'sdxMTopAssy'}]);await settle();
- assert.equal(f.current().valueDB,'PART-CHOOSER');assert.equal(auto.selectedItems.options.label,'PART-CHOOSER');
- button.click();const beforeClear=f.searches.at(-1);auto.selectedItems=undefined;assert.equal(f.current().valueDB,'');assert.equal(f.session.modelSearchSelection,null);beforeClear.in_apps_callback([record('BEFORE-CLEAR')]);assert.equal(f.current().valueDB,'');
- auto.type('another');f.searches[0].in_apps_callback([record('LATE-CHOOSER')]);assert.equal(f.current().valueDB,'');
- let stopped=false;auto.content.fire('keydown',{keyCode:13,stopPropagation(){stopped=true;}});assert(stopped);
+ button.click();f.searches.at(-1).in_apps_callback([record('NEW')]);await settle();
+ button.click();
+ assert.equal(f.searches.at(-1).allowedTypes,'sdxMTopAssy');assert.equal(f.searches.at(-1).multiSel,false);
+ f.searches.at(-1).in_apps_callback([]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches.at(-1).in_apps_callback([record('A'),record('B')]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches.at(-1).in_apps_callback([{...record(),type:'OtherType'}]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches.at(-1).in_apps_callback([{id:'id-only'}]);assert.equal(f.current().valueDB,'PART-NEW');
+ f.searches.at(-1).in_apps_callback([{'ds6w:identifier':'CHOOSER','ds6w:label':'Chooser title',id:'CHOOSER-ID','ds6w:type':'sdxMTopAssy'}]);await settle();
+ assert.equal(f.current().valueDB,'PART-CHOOSER');
+ button.click();const beforeClear=f.searches.at(-1);clear(f);
+ beforeClear.in_apps_callback([record('BEFORE-CLEAR')]);assert.equal(f.current().valueDB,'');
  const children=f.target.children.length;f.observe();assert.equal(f.target.children.length,children);
- const replaced=new Element();f.target.appendChild(replaced);f.observe();assert.equal(replaced.style.display,'none');
- auto.type('pending');const closing=auto.options.elementsTree('pending');f.session.transitioning=true;
- f.pending[3].resolve([record('WRONG-CONTEXT')]);assert.equal((await closing).roots.length,0);
- f.searches[0].in_apps_callback([record('WRONG-CONTEXT')]);assert.equal(f.current().valueDB,'');
- f.cleanup();assert.equal(f.nativeBox.style.display,'flex');assert.equal(f.nativeInput.readOnly,false);assert.equal(f.destroyed(),1);assert.equal(auto.destroyed,true);
- assert.equal(f.target.children.length,2); // original editor plus the later OOTB replacement
+ const replaced=new Element('textarea');f.target.appendChild(replaced);f.observe();assert.equal(replaced.readOnly,true);
+ f.cleanup();assert.equal(f.nativeInput.readOnly,false);assert.equal(replaced.readOnly,false);assert.equal(f.destroyed(),1);
+ assert.equal(f.target.children.length,2);
  const remount=fixture();remount.target.children.find(n=>n.className==='sdxECCAObjectSearchButton').click();remount.searches[0].in_apps_callback([record('PRESERVED')]);
  await settle();
  const newTarget=new Element(),newBox=new Element(),newInput=new Element('input');newBox.appendChild(newInput);newTarget.appendChild(newBox);
- remount.line.elements.flexLine.formValue=newTarget;remount.observe();assert.equal(remount.autos.length,2);assert.equal(remount.autos[1].selectedItems.options.label,'PART-PRESERVED');assert.equal(remount.current().valueDB,'PART-PRESERVED');assert.equal(remount.nativeBox.style.display,'flex');remount.cleanup();assert.equal(newBox.style.display,'');
- const failed=fixture();failed.autos[0].type('failure');const failedTree=failed.autos[0].options.elementsTree('failure');failed.pending[0].reject(new Error('unavailable'));assert.equal((await failedTree).roots.length,0);assert.equal(failed.current().valueDB,'');failed.cleanup();
- const optional=fixture({failCore:true});assert.equal(optional.autos.length,0);assert.equal(optional.nativeInput.readOnly,true);optional.cleanup();
+ remount.line.elements.flexLine.formValue=newTarget;remount.observe();assert.equal(newInput.readOnly,true);assert.equal(remount.current().valueDB,'PART-PRESERVED');assert.equal(remount.nativeBox.style.display,'flex');remount.cleanup();assert.equal(newBox.style.display,'');
+ const optional=fixture({failCore:true});assert.equal(optional.nativeInput.readOnly,true);optional.cleanup();
  const retry=fixture({failBundle:true}),retryButton=retry.target.children.find(n=>n.className==='sdxECCAObjectSearchButton');
  retryButton.click();assert.equal(retry.searches.length,0);retry.mode.failBundle=false;retryButton.click();assert.equal(retry.searches.length,1);retry.cleanup();
  const other=fixture({type:'Change Action'});assert.equal(other.requests.length,0);assert.equal(other.nativeInput.readOnly,false);
@@ -162,7 +138,7 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
  detail.details[0].resolve(detail.details[0].result);await settle();assert.equal(detail.current().valueDB,'PART-SECOND');
  assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'PROJECT-CODE');
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('CLEAR')]);await settle();
- detail.autos[0].selectedItems=undefined;detail.details[2].resolve(detail.details[2].result);await settle();
+ clear(detail);detail.details[2].resolve(detail.details[2].result);await settle();
  assert.equal(detail.current().valueDB,'');assert.equal(detail.session.modelSearchSelection,null);
  assert.equal(detail.representative.sdxECModelProjectCode.valueDB,'');
  detailButton.click();detail.searches.at(-1).in_apps_callback([record('FAIL')]);await settle();
@@ -191,8 +167,8 @@ const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.equal(field.valueDB,expected);
   assert.equal(field.isModified,true);
  }
- derived.autos[0].selectedItems=undefined;
+ clear(derived);
  assert.equal(derived.representative.sdxECModelStep.valueDB,'');
  derived.cleanup();
- console.log('PASS: OOTB selection-only autocomplete + fixed-type chooser, optional empty value, query invalidation, typed/free/late result rejection, scope propagation, remount/cleanup, core failure isolation and bundle retry');
+ console.log('PASS: chooser only, read-only input, clear, ECR/ECO mapping, stale responses, remount and retry');
 })().catch(error=>{console.error(error);process.exitCode=1;});
