@@ -380,6 +380,10 @@ async function flush(){await new Promise(setImmediate);}
  assert.equal(requestScopes.at(-1).state,'ECR_CREATE');
  assert.equal(requestScopes.at(-1).policy,'sdxECO');
  assert.equal(requestScopes.at(-1).organizationCode,'NW');
+ const vd = row();
+ vd.results[0].sdxECOrganization = 'VD';
+ await load(controller(), vd);
+ assert.equal(requestScopes.at(-1).organizationCode,'VD','단일 조회에서 VD를 MX로 대체하지 않음');
  changeActionInfo=()=>Promise.reject(Error('metadata failed'));
  const legacyController=controller();await load(legacyController);
  assert.equal(legacyController._sdxPending,false,'타입과 상태가 확인된 경우 기존 상태 조회 사용');
@@ -601,6 +605,13 @@ async function flush(){await new Promise(setImmediate);}
  bulk.c.onSave();await flush();
  assert.equal(saved,beforeBulkSave+1);
 
+ const divisions = selection();
+ divisions.response.results[0].sdxECOrganization = {A:'DA', B:'HME'};
+ requestScopes = [];
+ await load(divisions.c, divisions.response);
+ assert.deepEqual(divisions.c.notifs, []);
+ assert.deepEqual(requestScopes.map(r => r.organizationCode), ['DA','HME']);
+
  const same = selection();
  Object.assign(same.response.results[0], {type:'sdxECChangeAction', current:'ECR_CREATE',
   policy:'sdxECR', sdxECOrganization:'MX'});
@@ -636,6 +647,23 @@ async function flush(){await new Promise(setImmediate);}
   [['sdxECR','ECR_CREATE','MX'],['sdxECO','ECO_CREATE','NW']]);
  assert.equal(incomplete.c._sdxPending,false);
  assert.ok(find(incomplete.c,'Both').get('visible'));
+
+ const recovered = selection();
+ delete recovered.response.results[0].sdxECOrganization.B;
+ readIndividualAttributes = request => request.onComplete(individualResponse('VD'));
+ requestScopes = [];
+ await load(recovered.c, recovered.response);
+ assert.deepEqual(recovered.c.notifs, []);
+ assert.deepEqual(requestScopes.map(r => r.organizationCode), ['MX','VD']);
+
+ const invalid = selection();
+ delete invalid.response.results[0].sdxECOrganization.B;
+ readIndividualAttributes = request => request.onComplete(individualResponse('vd'));
+ requestScopes = [];
+ await load(invalid.c, invalid.response);
+ assert.equal(invalid.c.builds,0);
+ assert.match(invalid.c.notifs.at(-1), /사업부/);
+ assert.ok(requestScopes.every(r => r.organizationCode === 'MX'));
 
  const bothMissing = selection();
  delete bothMissing.response.results[0].sdxECOrganization;

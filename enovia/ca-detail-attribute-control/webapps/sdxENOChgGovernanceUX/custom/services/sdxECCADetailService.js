@@ -234,7 +234,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
         var contexts = row.ids.map(function (id) { return selectionContext(row, id); });
         var missing = new Set(contexts.filter(function (info) {
             return !info.type || !info.current || !info.policy ||
-                (info.organization !== "MX" && info.organization !== "NW");
+                !/^[A-Z]+$/.test(info.organization);
         }).map(function (info) { return info.id; }));
         return readUnmergedAttributes(Array.from(missing), model, request).then(function (rows) {
             return Promise.all(contexts.map(function (info) {
@@ -283,7 +283,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
             if (types.indexOf(info.type) < 0) return null;
             var state = info.current, policy = info.policy, organization = info.organization;
             if (!state || state !== state.trim() || !policy ||
-                    (organization !== "MX" && organization !== "NW")) {
+                    !/^[A-Z]+$/.test(organization)) {
                 throw new Error("선택한 CA의 정책·상태·사업부 설정을 확인해 주세요.");
             }
             var key = JSON.stringify([state, policy, organization]);
@@ -489,7 +489,7 @@ define("DS/sdxENOChgGovernanceUX/custom/services/sdxECCADetailService", [
                 return readRules(Object.assign({}, request, {
                     state: state,
                     policy: policy || undefined,
-                    organizationCode: organization === "MX" || organization === "NW" ? organization : undefined
+                    organizationCode: organization || undefined
                 }));
             });
         },
