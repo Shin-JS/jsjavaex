@@ -38,6 +38,53 @@ public class CreateFromSourceTest {
         return new sdxEcCreateFromSource_mxJPO(c,null).createFromSource(c,new String[]{"packed"});
     }
 
+    static void verifyEcnSplit() {
+        for (String rel : List.of("sdxECBSheetItem", "sdxECBSheetBOM")) {
+            Context c = fixture();
+            c.policy = "sdxECN";
+            c.sourceFields.put("sdxECProcessStep", "STEP4");
+            c.links.put("bom1", "src,left");
+            c.links.put("doc1", "src,file1");
+            c.links.put("doc2", "src,file2");
+            c.links.put("doc3", "src,file1");
+            c.links.put("doc4", "src,file3");
+            c.links.put("docIncoming", "file4,src");
+            c.links.put("docAlready", "new,file2");
+            Map<String,String> result = request(c, "ECN", "left", "1", rel);
+            assert "SUCCESS".equals(result.get("status")) && "1".equals(result.get("movedCount"));
+            assert c.sourceState.equals(c.targetState) && c.stateWrites == 1 && c.commits == 1;
+            assert "STEP4".equals(c.target.get("sdxECProcessStep")) && c.bulkWrites == 1;
+            assert c.attachmentWrites == 2 && c.links.values().containsAll(
+                    List.of("new,file1", "new,file2", "new,file3", "new,left", "src,stay"));
+            assert !c.links.containsValue("new,file4");
+            for (String key : c.backup.keySet()) {
+                if (key.startsWith("doc")) assert c.backup.get(key).equals(c.links.get(key));
+            }
+        }
+        Context same = fixture();
+        same.policy = "sdxECN";
+        same.sourceState = same.targetState;
+        assert "SUCCESS".equals(run(same,"ECN","left").get("status"));
+        assert same.stateWrites == 0 && same.attachmentWrites == 0;
+        for (String failure : List.of("attach", "skip", "detach", "state", "ignore", "step")) {
+            Context c = fixture();
+            c.policy = "sdxECN";
+            c.links.put("doc1", "src,file1");
+            c.failAttachment = "attach".equals(failure);
+            c.skipAttachment = "skip".equals(failure);
+            c.loseSourceDoc = "detach".equals(failure);
+            c.failState = "state".equals(failure);
+            c.ignoreState = "ignore".equals(failure);
+            c.changeStep = "step".equals(failure);
+            Map<String,String> result = run(c,"ECN","left");
+            String stage = c.failAttachment || c.skipAttachment || c.loseSourceDoc
+                    ? "COPY_ATTACHMENTS" : "COPY_MATURITY";
+            assert stage.equals(result.get("failedStage")) && "FAIL".equals(result.get("status")) : result;
+            assert c.aborted && c.commits == 0 && c.target.isEmpty() && c.links.equals(c.backup);
+        }
+        System.out.println("PASS: ECN split state, step, shared documents, deduplication and rollback");
+    }
+
     public static void main(String[] args) {
         List<String> publicMethods = new ArrayList<>();
         for (java.lang.reflect.Method method : sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods()) {
@@ -48,6 +95,7 @@ public class CreateFromSourceTest {
         assert sdxEcCreateFromSource_mxJPO.class.getDeclaredMethods().length == 3;
         assert sdxEcCreateFromSource_mxJPO.class.getDeclaredClasses().length == 0;
         Logger.getLogger("sdx.createFromSource").setLevel(Level.OFF);
+        verifyEcnSplit();
         for (String kind : Arrays.asList("ECR","ECO","ECN")) {
             for (Object ids : Arrays.asList(null, "", "   ", Collections.emptyList())) {
                 Context none = fixture();
@@ -236,9 +284,14 @@ public class CreateFromSourceTest {
             for (String kind : Arrays.asList("ECR","ECO","ECN")) {
                 Context c = fixture();
                 c.policy = source;
+                c.sourceFields.put("sdxECProcessStep", "STEP3");
                 c.attrs.put("a", Map.of("Note", "한글", "Order", "3"));
                 c.attrs.put("b", Map.of("Note", "other"));
                 Map<String,String> result = run(c,kind,"left","right");
+                boolean split = "sdxECN".equals(source) && "ECN".equals(kind);
+                assert (split ? "STEP3" : "STEP1").equals(c.target.get("sdxECProcessStep"));
+                assert (split ? c.sourceState : "CREATE").equals(c.targetState);
+                assert c.attachmentQueries == (split ? 1 : 0);
                 assert "SUCCESS".equals(result.get("status")) && "new".equals(result.get("id"));
                 assert (kind + "-N2612140001").equals(result.get("name"));
                 assert !result.containsKey("failedStage");

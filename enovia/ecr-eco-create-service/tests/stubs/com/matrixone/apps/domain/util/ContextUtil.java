@@ -11,6 +11,7 @@ public class ContextUtil {
         c.links = c.backup;
         c.attrs = c.attrBackup;
         c.target.clear();
+        c.targetState = "CREATE";
         c.name = null;
         c.tx = 0;
         c.aborted = true;

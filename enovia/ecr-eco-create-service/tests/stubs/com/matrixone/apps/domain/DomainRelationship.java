@@ -43,6 +43,19 @@ public class DomainRelationship {
     }
     public static Map<String,String> connect(Context c, DomainObject object, String type,
                                              boolean isFrom, String[] peers) {
+        if ("Related Item".equals(type)) {
+            assert isFrom && "new".equals(object.getInfo(c, DomainObject.SELECT_ID));
+            assert c.stateWrites == 0 && c.moves > 0;
+            Map<String,String> created = new HashMap<>();
+            for (String peer : peers) {
+                if (c.failAttachment) throw new IllegalStateException("Attachment refused");
+                if (c.skipAttachment) continue;
+                String relId = "docCopy" + (++c.attachmentWrites);
+                c.links.put(relId, "new," + peer);
+                created.put(peer, relId);
+            }
+            return created;
+        }
         assert peers.length == 1;
         String current = object.getInfo(c, DomainObject.SELECT_ID);
         String key = ("sdxECBSheetBOM".equals(type) ? "bomNew" : "new") + (++c.moves);

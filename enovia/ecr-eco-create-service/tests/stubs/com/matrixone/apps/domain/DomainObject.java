@@ -5,19 +5,34 @@ import java.util.*;
 
 public class DomainObject {
     public static final String SELECT_ID="id", SELECT_TYPE="type", SELECT_POLICY="policy",
-            SELECT_DESCRIPTION="description", SELECT_NAME="name";
+            SELECT_DESCRIPTION="description", SELECT_NAME="name", SELECT_CURRENT="current";
     String id;
     public DomainObject() {}
     public DomainObject(String id) { this.id = id; }
     public String getId(Context c) { return "physical:" + id; }
     public String getInfo(Context c, String key) {
         if (SELECT_ID.equals(key)) return id;
+        if (SELECT_CURRENT.equals(key)) return "src".equals(id) ? c.sourceState : c.targetState;
         if ("type".equals(key)) return "sdxECChangeAction";
         if ("policy".equals(key)) return "src".equals(id) ? c.policy : c.destinationPolicy;
         if ("description".equals(key)) return "original";
         return c.name;
     }
-    public String getAttributeValue(Context c, String key) { return "NW"; }
+    public String getAttributeValue(Context c, String key) {
+        if ("sdxECProcessStep".equals(key)) return "src".equals(id)
+                ? (String) c.sourceFields.getOrDefault(key, "STEP3") : (String) c.target.get(key);
+        return "NW";
+    }
+    public int setState(Context c, String state) {
+        assert "new".equals(id) && c.moves > 0;
+        c.stateWrites++;
+        if (c.failState) throw new IllegalStateException("Transition refused");
+        if (c.ignoreState) return 0;
+        if (c.loseSourceDoc) c.links.remove("doc1");
+        if (c.changeStep) c.target.put("sdxECProcessStep", "STEP1");
+        c.targetState = state;
+        return 1;
+    }
     public void setAttributeValue(Context c, String key, String value) { c.singleWrites++; c.target.put(key, value); }
     public void setDescription(Context c, String value) { c.description = value; }
     public void setAttributeValues(Context c, Map<String,?> values) {
@@ -52,6 +67,17 @@ public class DomainObject {
     }
     public MapList getRelatedObjects(Context c, String rel, Object... ignored) {
         MapList rows = new MapList();
+        if ("Related Item".equals(rel)) {
+            assert "Document".equals(ignored[0]) && ((List<?>) ignored[1]).contains("id");
+            assert !(boolean) ignored[3] && (boolean) ignored[4] && (short) ignored[5] == 1;
+            c.attachmentQueries++;
+            for (Map.Entry<String,String> link : c.links.entrySet()) {
+                if (link.getKey().startsWith("doc") && link.getValue().startsWith(id + ",")) {
+                    rows.add(Map.of("id", link.getValue().split(",")[1]));
+                }
+            }
+            return rows;
+        }
         if ("sdxECBSheetItem".equals(rel) || "sdxECBSheetBOM".equals(rel)) {
             c.sheetQueries++;
             assert "*".equals(ignored[0]) && ((List<?>) ignored[1]).contains("id");
@@ -59,7 +85,7 @@ public class DomainObject {
             assert (boolean) ignored[3] && (boolean) ignored[4] && (short) ignored[5] == 1;
             for (Map.Entry<String,String> link : c.links.entrySet()) {
                 String key = link.getKey();
-                if ("class".equals(key) || "denied".equals(key)
+                if ("class".equals(key) || "denied".equals(key) || key.startsWith("doc")
                         || key.startsWith("bom") != "sdxECBSheetBOM".equals(rel)) continue;
                 String[] ends = link.getValue().split(",");
                 if (!id.equals(ends[0]) && !id.equals(ends[1])) continue;

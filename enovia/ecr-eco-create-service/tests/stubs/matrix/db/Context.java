@@ -7,6 +7,9 @@ public class Context {
     public List<String> sourceClasses = new ArrayList<>(), assignedClasses = new ArrayList<>();
     public int sheetQueries;
     public String destinationPolicy = "sdxECO";
+    public String sourceState = "ECN_REVIEW", targetState = "CREATE";
+    public int stateWrites, attachmentQueries, attachmentWrites;
+    public boolean failAttachment, loseSourceDoc, changeStep, failState, ignoreState, skipAttachment;
     public boolean changeOnCreate;
     public int singleWrites, bulkWrites;
     public int tx, moves, commits, creates, duplicateAt, omitAt;

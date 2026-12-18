@@ -48,7 +48,26 @@ Integer movedCount = (Integer) JPO.invoke(context, "sdxEcCreateFromSource", null
 
 1. `createBusFromSource`가 신규 Bus를 생성하고 속성을 복사한다.
 2. `moveRelationships`가 생성 전에 검증한 연결 정보를 다시 대조한 뒤 원본에서 disconnect하고 신규 Bus에 같은 방향으로 connect한다. 관계 속성을 복사하고 이동 결과를 검증한다.
-3. 분리 생성 JPO가 한 번만 커밋한다. 속성 복사에 실패하면 이동을 시작하지 않는다. 이동 중 실패하면 신규 Bus와 앞서 옮긴 연결까지 함께 롤백한다.
+3. ECN에서 ECN으로 분리할 때만 첨부 문서 연결과 성숙도를 처리한다.
+4. 분리 생성 JPO가 한 번만 커밋한다. 속성 복사에 실패하면 이동을 시작하지 않는다. 이후 실패하면 신규 Bus와 앞서 옮긴 연결까지 함께 롤백한다.
+
+### ECN → ECN 분리
+
+`createFromSource`에서 원본 정책이 `sdxECN`이고 요청한 `changeKind`가 `ECN`일 때 적용한다. 위젯 입력은 그대로 유지한다. 독립 호출용 `createBusFromSource`와 `moveRelationships`에는 별도 인자를 추가할 필요가 없다.
+
+- 생성 전에 원본의 `current`, `sdxECProcessStep`과 첨부 문서 ID를 읽는다. 신규 객체의 속성을 일괄 저장할 때 원본 단계값을 사용한다.
+- 선택된 BSheet만 이동한다. 첨부는 원본의 `Related Item` From 방향에 있는 `Document`를 신규 ECN에도 연결한다. 원본 연결은 유지하고 같은 문서 ID가 이미 연결됐으면 건너뛴다. 파일 데이터, 연결 속성, 이력은 복제하지 않는다. `movedCount`에는 BSheet만 포함된다.
+- 연결 작업이 끝나면 신규 객체의 성숙도가 원본과 다를 때만 `setState`를 호출한다. 전환 권한과 트리거가 적용될 수 있다. 커밋 전 성숙도와 단계가 다르면 `COPY_MATURITY`, 원본 또는 신규 객체에 문서 연결이 누락되면 `COPY_ATTACHMENTS` 단계에서 전체 작업을 취소한다.
+
+R2026x와 R2026x GD의 `3dspace/webapps/ENOChgGovernanceUX/ENOChgGovernanceUX.js`에서 `ChgAttachmentView`가 Change Action에 지정하는 관계명과 `3dspace/webapps/ENOXAttachmentsUX/ENOXAttachmentsUX.js`의 부모 방향을 기준으로 했다. 사내 설정은 별도 확인이 필요하다.
+
+첨부가 있는 원본 ECN에서 아래 명령으로 첨부 탭의 문서 ID와 실제 연결 방향, 타입을 비교한다. 조회 권한에 따라 일부 문서가 보이지 않을 수 있으므로 분리 실행 계정으로 확인한다.
+
+```mql
+expand bus <ECN_ID> from relationship "Related Item" select bus id dump |;
+```
+
+개발 서버에서 상태 전환 중 결재, 알림 또는 단계 변경 트리거가 실행되는지 확인한다. 분리 후 원본과 신규 객체의 첨부 탭에서 같은 문서가 열리는지, 원본에 미선택 BSheet가 유지되는지도 확인한다.
 
 ## 이동할 관계 선택
 
@@ -94,7 +113,7 @@ String newId = (String) result.get("id");
 
 ## 처리 기준
 
-1. 원본의 sdxECOrganization으로 임시 이름을 만들어 생성한다. 대상 정책의 최초 성숙도를 사용하고 Create Action 채번 결과를 확인한다. 원본의 성숙도와 소유자를 복사하지 않는다.
+1. 원본의 sdxECOrganization으로 임시 이름을 만들어 생성한다. 대상 정책의 최초 성숙도에서 Create Action 채번 결과를 확인한다. ECN → ECN 분리만 작업 마지막에 원본 성숙도를 적용한다. 소유자는 복사하지 않는다.
 2. EC Library 하위의 활성 EC_사업부 기본 분류를 적용하고 원본에 직접 연결된 General Class 중 Definition 분류를 함께 복사한다. 같은 클래스는 한 번만 적용하며 Standard 분류는 건너뛴다. 원본의 분류 연결은 유지한다. 신규 Bus에 분류가 적용됐는지 확인한 뒤 속성을 복사한다.
 3. 분류 적용 후 원본과 신규 객체의 공통 String 및 StringList 속성을 복사한다. null은 건너뛴다. 단일 선택도 목록으로 유지하고 빈 목록은 신규 객체에 기본값이 있으면 비운다. sdxECType은 요청한 changeKind로, sdxECOrganization은 정규화한 원본 사업부로 지정하여 setAttributeValues로 함께 저장한다. 관계 이동 전에 목록을 재조회해 값과 순서가 일치하는지 확인한다. 빈 문자열과 빈 목록은 동일하게 취급한다. 지원하지 않는 타입이나 저장 오류, 목록 불일치가 발생하면 작업을 취소한다.
 4. 연결 ID로 수행하는 생성 전 검증과 최종 검증은 각각 최대 500건씩 처리한다. 결과를 ID로 대조하고 누락 및 중복을 거부한다. 각 이동 직전에 양 끝과 타입을 확인하고 숨김 속성을 포함한 관계 속성을 읽는다. disconnect 후 connect로 재연결하고 새 연결의 값과 다른 속성만 복사한다. Connect 트리거 실행 시점에는 복사가 끝나지 않았다. 커밋 전에 원본에서 선택한 연결이 사라졌는지 확인하고 새 ID로 관계 타입, 방향, 상대 객체, 새 Bus와 복사한 속성을 검증한다. 불일치하면 생성과 이전 이동을 한 트랜잭션에서 취소한다. 별도 권한 상승은 없다.
@@ -106,7 +125,7 @@ String newId = (String) result.get("id");
 | 대표모델 | sdxECModel, sdxECModelStep, sdxECModelCategory, sdxECModelProduct, sdxECModelProjectName, sdxECModelProjectCode |
 | 분류 속성 | 접미사와 관계없이 공통 분류 속성 전체 |
 | 리치 텍스트 | sdxECPlan, sdxECReason, sdxECCondition의 HTML을 유지하고 대상에 대응하는 Text 속성이 있으면 HTML에서 다시 추출한다. |
-| 제외 | 신규 Bus에 없는 속성, 파일, 이력, 미선택 연결 |
+| 제외 | 신규 Bus에 없는 속성, 파일 데이터, 이력, 미선택 BSheet 연결 |
 
 ## 서버 적용 시 확인할 항목
 
@@ -116,7 +135,7 @@ String newId = (String) result.get("id");
 - 연결이 없는 대상 Bus ID를 전달해 생성 전 거부되는지 확인한다. 서버 JDK의 java.desktop 모듈과 CKEditor 표, 목록, 줄바꿈의 PlainText 결과도 확인한다.
 - 테스트용 원본에서 연결 ID, From, To, 관계 속성을 기록한다. 일부만 선택해 이동 후 기존 ID가 없어지고 새 ID가 발급되었는지 확인한다. 관계 속성, 반대편 객체, 미선택 연결, 원본 분류가 유지되는지 비교한다.
 - 이동 불가한 두 번째 연결로 실패시켜 신규 Bus와 첫 번째 이동이 모두 취소되는지 확인한다. 실제 관계의 방향 제약과 트리거, 동시 요청은 서버에서 검증한다.
-- 원본별로 제목, 대표모델, 리치 텍스트와 분류 속성을 비교하고 신규 정책의 초기 상태와 새 번호가 유지되는지 확인한다.
+- 원본별로 제목, 대표모델, 리치 텍스트와 분류 속성, 새 번호를 비교한다. ECN → ECN 분리 외에는 초기 성숙도와 STEP1이 유지되는지 확인한다.
 
 ## 모의 테스트
 

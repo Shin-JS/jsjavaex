@@ -32,6 +32,8 @@ public class sdxEcCreateFromSource_mxJPO {
     private static final List<String> COPY_STAGES = Arrays.asList(
             "SOURCE", "CLASS_LOOKUP", "CREATE", "NUMBERING", "CLASSIFICATION", "COPY_ATTRIBUTES");
     private static final int BATCH_SIZE = 500;
+    private static final String ATTACHMENT_REL = "Related Item";
+    private static final String PROCESS_STEP = "sdxECProcessStep";
     private static final List<String> RICH_FIELDS = Arrays.asList(
             "sdxECPlan", "sdxECReason", "sdxECCondition");
 
@@ -83,8 +85,9 @@ public class sdxEcCreateFromSource_mxJPO {
                 throw new IllegalArgumentException("Missing sourceId");
             }
             DomainObject source = new DomainObject(((String) sourceKey).trim());
+            String sourcePolicy = source.getInfo(context, DomainObject.SELECT_POLICY);
             if (!"sdxECChangeAction".equals(source.getInfo(context, DomainObject.SELECT_TYPE))
-                    || !POLICIES.contains(source.getInfo(context, DomainObject.SELECT_POLICY))) {
+                    || !POLICIES.contains(sourcePolicy)) {
                 throw new IllegalArgumentException("Expected an ECR, ECO or ECN source");
             }
 
@@ -172,9 +175,32 @@ public class sdxEcCreateFromSource_mxJPO {
             Map<String, Object> copy = new HashMap<>();
             copy.put("sourceId", sourceId);
             copy.put("targetPolicy", "sdx" + changeKind);
+            boolean ecnSplit = "sdxECN".equals(sourcePolicy) && "ECN".equals(changeKind);
+            String maturity = null;
+            String processStep = null;
+            LinkedHashSet<String> documents = new LinkedHashSet<>();
+            if (ecnSplit) {
+                result.put("failedStage", "SOURCE");
+                maturity = source.getInfo(context, DomainObject.SELECT_CURRENT);
+                processStep = source.getAttributeValue(context, PROCESS_STEP);
+                if (maturity == null || maturity.trim().isEmpty() || processStep == null) {
+                    throw new IllegalStateException("Missing ECN maturity or process step");
+                }
+                copy.put("ecnSplit", true);
+                // Snapshot only outgoing document links before any Create or disconnect triggers.
+                result.put("failedStage", "COPY_ATTACHMENTS");
+                MapList attachments = source.getRelatedObjects(context, ATTACHMENT_REL, "Document",
+                        busFields, null, false, true, (short) 1, null, null, 0);
+                for (Object row : attachments) {
+                    String docId = (String) ((Map<?, ?>) row).get(DomainObject.SELECT_ID);
+                    if (docId == null || docId.trim().isEmpty()) throw new IllegalStateException("Missing document ID");
+                    documents.add(docId);
+                }
+            }
             result.put("failedStage", "CREATE");
             String id = createBusFromSource(context, JPO.packArgs(copy));
-            String name = new DomainObject(id).getInfo(context, DomainObject.SELECT_NAME);
+            DomainObject created = new DomainObject(id);
+            String name = created.getInfo(context, DomainObject.SELECT_NAME);
 
             result.put("failedStage", "MOVE_CONNECTIONS");
             Map<String, Object> move = new HashMap<>();
@@ -184,6 +210,39 @@ public class sdxEcCreateFromSource_mxJPO {
             move.put("targetObjectIds", new ArrayList<>(byTarget.keySet()));
             move.put("expectedConnections", connections);
             int movedCount = moveRelationships(context, JPO.packArgs(move));
+
+            if (ecnSplit) {
+                if (!documents.isEmpty()) {
+                    result.put("failedStage", "COPY_ATTACHMENTS");
+                    LinkedHashSet<String> missing = new LinkedHashSet<>(documents);
+                    MapList existing = created.getRelatedObjects(context, ATTACHMENT_REL, "Document",
+                            busFields, null, false, true, (short) 1, null, null, 0);
+                    for (Object row : existing) missing.remove(((Map<?, ?>) row).get(DomainObject.SELECT_ID));
+                    if (!missing.isEmpty()) {
+                        DomainRelationship.connect(context, created, ATTACHMENT_REL, true, missing.toArray(new String[0]));
+                    }
+                }
+
+                // Finish all edits before transitioning to a potentially read-only state.
+                result.put("failedStage", "COPY_MATURITY");
+                if (!maturity.equals(created.getInfo(context, DomainObject.SELECT_CURRENT))) {
+                    created.setState(context, maturity);
+                }
+                if (!maturity.equals(created.getInfo(context, DomainObject.SELECT_CURRENT))
+                        || !processStep.equals(created.getAttributeValue(context, PROCESS_STEP))) {
+                    throw new IllegalStateException("ECN maturity or process step changed during split");
+                }
+                if (!documents.isEmpty()) {
+                    result.put("failedStage", "COPY_ATTACHMENTS");
+                    for (DomainObject owner : new DomainObject[] {source, created}) {
+                        HashSet<String> missing = new HashSet<>(documents);
+                        MapList saved = owner.getRelatedObjects(context, ATTACHMENT_REL, "Document",
+                                busFields, null, false, true, (short) 1, null, null, 0);
+                        for (Object row : saved) missing.remove(((Map<?, ?>) row).get(DomainObject.SELECT_ID));
+                        if (!missing.isEmpty()) throw new IllegalStateException("Missing ECN attachment after split");
+                    }
+                }
+            }
 
             result.put("failedStage", "COMMIT");
             if (!context.commitWithCheck()) {
@@ -351,7 +410,7 @@ public class sdxEcCreateFromSource_mxJPO {
                 String attrName = (String) key;
                 // These fields are initialized for the new change.
                 if ("sdxECType".equals(attrName) || "sdxECOrganization".equals(attrName)
-                        || "sdxECProcessStep".equals(attrName)) continue;
+                        || PROCESS_STEP.equals(attrName)) continue;
                 Object raw = original.get(attrName);
                 if (raw == null) continue;
                 if (raw instanceof StringList) {
@@ -410,7 +469,10 @@ public class sdxEcCreateFromSource_mxJPO {
             }
             values.put("sdxECOrganization", organization);
             values.put("sdxECType", changeKind);
-            values.put("sdxECProcessStep", "STEP1");
+            boolean ecnSplit = Boolean.TRUE.equals(input.get("ecnSplit")) && "sdxECN".equals(policy)
+                    && "sdxECN".equals(source.getInfo(context, DomainObject.SELECT_POLICY));
+            String processStep = ecnSplit ? source.getAttributeValue(context, PROCESS_STEP) : "STEP1";
+            values.put(PROCESS_STEP, processStep);
             created.setAttributeValues(context, values);
             if (!expectedLists.isEmpty()) {
                 Map<?, ?> savedAttributes = created.getAttributeMap(context);
